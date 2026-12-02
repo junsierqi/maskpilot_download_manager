@@ -253,3 +253,7 @@ DASH adds schema 24, a shared private native live session, bounded MPD interpret
 ## Native RTMP/RTMPS increment
 
 RTMP/RTMPS adds a bounded private native wire/recording coordinator over the selected curl-managed TCP/TLS route, reusing format1 and schema24. Acceptance requires actual AVC/AAC FLV probe/decode, native TLS trust/refusal, proxy/no-bypass, received-media accounting and controls, plus the affected HLS/FLV/DASH/Metalink and persistence paths. Source-level checks or old platform cohorts do not qualify this increment; record current test/commit evidence before declaring completion.
+
+## Native RTSP/RTSPS and common stream-policy increment
+
+RTSP adds private SDP/RTP/RTCP/auth/session modules and shares native stream controls/received credits/rates with RTMP. Qualification requires actual decoded H264/AAC/G711 output, supported track clocks and initialization, private login/reentry, selected TLS/proxy/no-bypass, and complete-unit policy/control/publication counterexamples. The retained native RTMP tests detected a constructor callback observing uninitialized deadline state during extraction; callback-observed members now precede the connection member, and both actual protocols must regress together. Full/current four-platform qualification remains required; old cohorts alone do not qualify this increment.

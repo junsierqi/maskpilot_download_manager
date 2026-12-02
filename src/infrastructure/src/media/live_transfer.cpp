@@ -6,6 +6,7 @@
 #include "live_playlist.h"
 #include "live_session.h"
 #include "rtmp_recording.h"
+#include "rtsp_recording.h"
 #include <QByteArray>
 #include <QRegularExpression>
 #include <QUrlQuery>
@@ -272,7 +273,9 @@ class LiveTransfer final : public ITransferTransport {
             callback(event);
             Http http(spec, control, recording);
             live::Assembly assembly(work);
-            if (spec.url.starts_with("rtmp://") || spec.url.starts_with("rtmps://"))
+            if (spec.url.starts_with("rtsp://") || spec.url.starts_with("rtsps://"))
+                live::recordRtsp(spec, control, recording);
+            else if (spec.url.starts_with("rtmp://") || spec.url.starts_with("rtmps://"))
                 live::recordRtmp(spec, control, recording);
             else if (spec.live.format == LiveFormat::HlsTs)
                 hls(spec, control, recording, http, assembly);

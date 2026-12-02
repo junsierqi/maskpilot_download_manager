@@ -35,11 +35,11 @@ if [ ! -x "$prefix/bin/ffmpeg" ] || [ ! -x "$prefix/bin/ffprobe" ]; then
       --disable-doc --disable-debug --disable-ffplay --disable-asm \
       --enable-ffmpeg --enable-ffprobe --enable-pthreads --enable-indev=lavfi \
       --enable-protocol=file,pipe \
-      --enable-demuxer=hls,mov,h264,aac,mpegts,flv \
-      --enable-muxer=dash,hls,mov,mp4,mpegts,flv,null,adts,h264 \
+      --enable-demuxer=hls,mov,h264,aac,mpegts,flv,alaw,mulaw \
+      --enable-muxer=dash,hls,mov,mp4,mpegts,flv,null,adts,h264,alaw,mulaw \
       --enable-parser=h264,aac \
-      --enable-decoder=h264,aac,pcm_s16le,rawvideo \
-      --enable-encoder=aac,pcm_s16le,rawvideo,wrapped_avframe \
+      --enable-decoder=h264,aac,pcm_s16le,pcm_alaw,pcm_mulaw,rawvideo \
+      --enable-encoder=aac,pcm_s16le,pcm_alaw,pcm_mulaw,rawvideo,wrapped_avframe \
       --enable-filter=sine,testsrc,format,scale,aresample,aformat,anull,null,buffer,buffersink,abuffer,abuffersink \
       --enable-bsf=h264_mp4toannexb,aac_adtstoasc,extract_extradata
     make -j "${CMAKE_BUILD_PARALLEL_LEVEL:-2}"

@@ -57,6 +57,8 @@ StreamConnection::StreamConnection(const QUrl& endpoint, const DownloadSpec& spe
     set(CURLOPT_TCP_NODELAY, 1L);
     set(CURLOPT_TCP_KEEPALIVE, 1L);
     set(CURLOPT_HTTPPROXYTUNNEL, 1L);
+    // These are binary protocols, so never negotiate an HTTP application protocol on TLS.
+    set(CURLOPT_SSL_ENABLE_ALPN, 0L);
     set(CURLOPT_SSL_VERIFYPEER, 1L);
     set(CURLOPT_SSL_VERIFYHOST, 2L);
     set(CURLOPT_NETRC, CURL_NETRC_IGNORED);
@@ -116,6 +118,17 @@ QByteArray StreamConnection::read(std::size_t n, const std::function<void()>& ch
         deadline = Clock::now() + std::chrono::seconds(30);
     }
     return bytes;
+}
+std::optional<char> StreamConnection::tryByte(const std::function<void()>& check) {
+    check();
+    char byte = 0;
+    std::size_t count = 0;
+    const auto result = curl_easy_recv(impl_->easy, &byte, 1, &count);
+    if (result == CURLE_AGAIN)
+        return {};
+    if (result != CURLE_OK || count != 1)
+        throw std::runtime_error("Stream ended before a complete protocol unit; no output published.");
+    return byte;
 }
 void StreamConnection::write(const QByteArray& bytes, const std::function<void()>& check) {
     if (bytes.size() > 1024 * 1024)

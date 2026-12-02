@@ -84,14 +84,23 @@ std::string validateSpec(const DownloadSpec& spec) {
     if (auto error = validateLiveRecording(spec.live); !error.empty())
         return error;
     const bool rtmp = spec.url.starts_with("rtmp://") || spec.url.starts_with("rtmps://");
+    const bool rtsp = spec.url.starts_with("rtsp://") || spec.url.starts_with("rtsps://");
+    if (rtsp && (spec.kind != TransferKind::Live || spec.live.format != LiveFormat::Flv))
+        return "RTSP and RTSPS require FLV live recording mode.";
+    if (rtsp && (!spec.cookie.empty() || !spec.headers.empty() || !spec.referrer.empty() ||
+                 !spec.mediaOrigins.empty() ||
+                 (!spec.authorization.empty() &&
+                  (!spec.authorization.starts_with("Basic ") || spec.authorization.size() > 16384))))
+        return "RTSP uses private source username/password credentials, without HTTP cookies, custom headers "
+               "or extra origins.";
     if (rtmp && (spec.kind != TransferKind::Live || spec.live.format != LiveFormat::Flv))
         return "RTMP and RTMPS require FLV live recording mode.";
     if (rtmp && (hasOriginMaterial(spec) || spec.originAuthenticationRequired || !spec.referrer.empty() ||
                  !spec.mediaOrigins.empty()))
         return "RTMP uses its stream address and token, without HTTP credentials or additional origins.";
     if (spec.kind == TransferKind::Live) {
-        if (!(spec.url.starts_with("http://") || spec.url.starts_with("https://") || rtmp))
-            return "Live recording requires an HTTP, HTTPS, RTMP or RTMPS stream.";
+        if (!(spec.url.starts_with("http://") || spec.url.starts_with("https://") || rtmp || rtsp))
+            return "Live recording requires HTTP(S), RTMP(S) or RTSP(S).";
         if (spec.audioOnly || spec.mediaSelection.mode != MediaSelectionMode::Automatic ||
             spec.mediaSelection.container != MediaContainer::Automatic)
             return "Live recording uses its selected stream container, without media format selection.";
@@ -103,7 +112,7 @@ std::string validateSpec(const DownloadSpec& spec) {
                                                     : spec.live.format == LiveFormat::Dash ? ".mp4"
                                                                                            : ".flv");
         if (extension != expected.native())
-            return "Choose .ts for HLS, .flv for FLV or RTMP, or .mp4 for DASH recording.";
+            return "Choose .ts for HLS, .flv for FLV/RTMP/RTSP, or .mp4 for DASH recording.";
     } else if (spec.live != LiveRecordingOptions{})
         return "Live options require live recording mode.";
     if (auto error = validateHttpRequest(spec.httpRequest); !error.empty())
@@ -221,7 +230,7 @@ std::string validateSpec(const DownloadSpec& spec) {
     if (spec.mediaFormat.size() > 1000 || spec.mediaFormat.find_first_of("\r\n\0", 0, 3) != std::string::npos)
         return "Invalid media format selection.";
     if (!(spec.url.starts_with("https://") || spec.url.starts_with("http://") || ftp || sftp || torrent ||
-          ed2k || rtmp))
+          ed2k || rtmp || rtsp))
         return "Use an HTTP, HTTPS, FTP, FTPS, SFTP, ED2K, magnet or local torrent source.";
     if (spec.url.size() > (ed2k ? maxEd2kLinkBytes : 32768) ||
         spec.url.find_first_of("\r\n\0", 0, 3) != std::string::npos)

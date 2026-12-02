@@ -123,3 +123,11 @@ The local Assembly validates fMP4 units, deduplicates initialization files, reta
 ## Native RTMP transport boundary
 
 `network/stream_connection` owns curl multi/easy connect-only TCP/TLS, selected proxy authentication and bounded cancellation-aware IO. `media/rtmp_protocol` owns bounded chunks/AMF/FLV serialization without sockets; `rtmp_recording` owns negotiation, stream selection, control/ack/ping and complete media tags. Received payload credits and rates are applied during native reads, including incomplete units. Common Recording and live transport remain the only filesystem/publication authority. RTMP URLs use existing FLV format1, preserving schema24 and old task-list values. Optional private CA trust is explicit process configuration, never a task-list trust override.
+
+## Native RTSP session and RTP assembly
+
+`media/stream_session` now owns the shared native exact-read received-byte policy, dynamic rates, stop precedence, request deadlines and bounded closing writes for RTMP and RTSP. All callback-observed state is constructed before connection setup can invoke control checks. The underlying curl-managed channel remains worker-owned with verified TLS/selected proxy negotiation; nonblocking first-byte polling lets RTSP keepalive run while media is idle.
+
+`rtsp_auth` parses bounded private credentials/challenges and builds Basic/Digest responses. `rtsp_protocol` interprets same-origin SDP/control URLs, supported codec initialization, RTP sequence/SSRC/extensions/padding, complete AVC/AAC/G711 units and RTP-Info/RTCP clock alignment. `rtsp_recording` bounds RTSP1.0 headers/body/CSeq/session/transport/auth retries, negotiates TCP channels, owns keepalive and feeds complete interleaved packets into the pure assembler. Generic errors exclude source/proxy secrets. Original common Recording/hash/scan/no-replace owns filesystem publication.
+
+Protocol selection follows the source scheme, while FLV stays persisted format1. Qt protocol indexes3/4 are presentation choices, not domain enum values. Private username/password convenience uses the existing in-memory Authorization carrier and required-auth marker, with no schema or export authority expansion. Bounded initial synchronization buffering and explicit unsupported codec/transport/clock profiles prevent guessed timing or silent missing tracks.

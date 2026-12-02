@@ -4,7 +4,7 @@ target_sources(maskpilot_tests PRIVATE unit/batch_links_test.cpp unit/batch_down
 target_sources(maskpilot_tests PRIVATE unit/ftp_directory_test.cpp integration/ftp_directory_test.cpp
     unit/ftp_directory_ui_test.cpp)
 target_sources(maskpilot_tests PRIVATE unit/mirrors_test.cpp unit/metalink_ui_test.cpp integration/mirrors_store_test.cpp)
-target_sources(maskpilot_tests PRIVATE unit/rtmp_test.cpp)
+target_sources(maskpilot_tests PRIVATE unit/rtmp_test.cpp unit/rtsp_test.cpp)
 target_sources(maskpilot_tests PRIVATE unit/dash_live_test.cpp unit/dash_live_ui_test.cpp integration/dash_live_store_test.cpp)
 target_sources(maskpilot_tests PRIVATE integration/ed2k_test.cpp)
 target_sources(maskpilot_tests PRIVATE unit/kad_test.cpp)
@@ -131,6 +131,12 @@ if(MASKPILOT_TEST_MEDIA_MUXER)
   target_compile_definitions(maskpilot_tests PRIVATE
     MASKPILOT_DASH_TEST_MUXER="${MASKPILOT_TEST_MEDIA_MUXER}"
     MASKPILOT_DASH_TEST_PYTHON="${Python3_EXECUTABLE}")
+  set_source_files_properties(unit/rtsp_test.cpp PROPERTIES COMPILE_DEFINITIONS
+    "MASKPILOT_RTSP_TEST_MUXER=\"${MASKPILOT_TEST_MEDIA_MUXER}\";MASKPILOT_RTSP_TEST_PYTHON=\"${Python3_EXECUTABLE}\"")
+  add_test(NAME rtsp_product_path COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/integration/rtsp_test.py --cli $<TARGET_FILE:maskpilot_cli>
+    --muxer ${MASKPILOT_TEST_MEDIA_MUXER} --scanner $<TARGET_FILE:maskpilot_scan_probe>)
+  set_tests_properties(rtsp_product_path PROPERTIES TIMEOUT 320)
   add_test(NAME rtmp_product_path COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/integration/rtmp_test.py --cli $<TARGET_FILE:maskpilot_cli>
     --muxer ${MASKPILOT_TEST_MEDIA_MUXER} --scanner $<TARGET_FILE:maskpilot_scan_probe>)

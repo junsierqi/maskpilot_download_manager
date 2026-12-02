@@ -54,6 +54,8 @@ std::string credentialFromEnvironment(const std::string& name) {
 bool readOptions(maskpilot::DownloadSpec& spec, int argc, char** argv, int start,
                  bool allowMetalink = false) {
     bool inspection = false;
+    bool rtspCredentials = false;
+    std::string rtspUsername, rtspPassword;
     std::vector<std::string> privateEnvironmentInputs;
     for (int n = start; n < argc; ++n) {
         const std::string option = argv[n];
@@ -65,10 +67,13 @@ bool readOptions(maskpilot::DownloadSpec& spec, int argc, char** argv, int start
         } else if (option == "--paused")
             spec.startPaused = true;
         else if (option == "--live-hls" || option == "--live-flv" || option == "--live-dash" ||
-                 option == "--live-rtmp") {
+                 option == "--live-rtmp" || option == "--live-rtsp") {
             if (option == "--live-rtmp" &&
                 !(spec.url.starts_with("rtmp://") || spec.url.starts_with("rtmps://")))
                 throw std::invalid_argument("--live-rtmp requires an RTMP or RTMPS app/stream address.");
+            if (option == "--live-rtsp" &&
+                !(spec.url.starts_with("rtsp://") || spec.url.starts_with("rtsps://")))
+                throw std::invalid_argument("--live-rtsp requires an RTSP or RTSPS source address.");
             spec.kind = maskpilot::TransferKind::Live;
             spec.live.format = option == "--live-hls"    ? maskpilot::LiveFormat::HlsTs
                                : option == "--live-dash" ? maskpilot::LiveFormat::Dash
@@ -283,6 +288,14 @@ bool readOptions(maskpilot::DownloadSpec& spec, int argc, char** argv, int start
                     throw std::invalid_argument("Invalid proxy credential environment variable name.");
                 (option == "--proxy-user-env" ? spec.proxyUsername : spec.proxyPassword) =
                     credentialFromEnvironment(value);
+            } else if (option == "--rtsp-user" || option == "--rtsp-password" ||
+                       option == "--rtsp-user-env" || option == "--rtsp-password-env") {
+                rtspCredentials = true;
+                const bool environment = option.ends_with("-env");
+                auto secret = environment ? credentialFromEnvironment(value) : value;
+                if (environment)
+                    privateEnvironmentInputs.push_back(value);
+                (option.starts_with("--rtsp-user") ? rtspUsername : rtspPassword) = std::move(secret);
             } else if (option == "--ftp-user")
                 spec.ftpUsername = value;
             else if (option == "--ftp-password")
@@ -325,6 +338,17 @@ bool readOptions(maskpilot::DownloadSpec& spec, int argc, char** argv, int start
             } else
                 throw std::invalid_argument("Unknown option.");
         }
+    }
+    if (rtspCredentials) {
+        if (!(spec.url.starts_with("rtsp://") || spec.url.starts_with("rtsps://")) || rtspUsername.empty() ||
+            rtspUsername.size() > 1024 || rtspPassword.size() > 8192 ||
+            rtspUsername.find(':') != std::string::npos || !spec.authorization.empty())
+            throw std::invalid_argument(
+                "Use one RTSP username/password source without a conflicting Authorization value.");
+        spec.authorization = "Basic " + (QByteArray::fromStdString(rtspUsername) + ':' +
+                                         QByteArray::fromStdString(rtspPassword))
+                                            .toBase64()
+                                            .toStdString();
     }
     // Values have been captured in the request. Do not propagate consumed inputs to helper processes.
     for (const auto& name : privateEnvironmentInputs)
@@ -440,14 +464,17 @@ int runClient(int argc, char** argv) {
             << "Trusted prefix options before URL/--resume/--project: --scan-program EXE\n"
                "  --scan-arg VALUE (repeat, including one literal {file}) --scan-timeout SECONDS\n"
                "  --waive-scan --resume TASK_ID DATA explicitly waives that stopped task's requirement.\n";
-        std::cout << "Live: --live-hls|--live-flv|--live-dash|--live-rtmp --live-duration SECONDS "
-                     "--live-max-bytes BYTES\n"
-                     "      --live-muxer EXE --live-origins-env MASKPILOT_MEDIA_ACCESS\n"
-                     "      --source-cookie-env NAME --source-authorization-env NAME (memory only)\n"
-                     "Media: --media --inspect-media --media-parser EXE --media-muxer EXE\n"
-                     "       --media-mode auto|muxed|video-audio|audio|video --media-format-id ID\n"
-                     "       --media-audio-id ID --media-container auto|mkv|mp4|webm|m4a|mp3|opus|flac\n"
-                     "       --media-origins-env MASKPILOT_MEDIA_NAME (approved JSON rules, memory only)\n";
+        std::cout
+            << "RTSP login: --rtsp-user USER --rtsp-password PASS (or --rtsp-user-env / --rtsp-password-env "
+               "NAME)\n"
+            << "Live: --live-hls|--live-flv|--live-dash|--live-rtmp|--live-rtsp --live-duration SECONDS "
+               "--live-max-bytes BYTES\n"
+               "      --live-muxer EXE --live-origins-env MASKPILOT_MEDIA_ACCESS\n"
+               "      --source-cookie-env NAME --source-authorization-env NAME (memory only)\n"
+               "Media: --media --inspect-media --media-parser EXE --media-muxer EXE\n"
+               "       --media-mode auto|muxed|video-audio|audio|video --media-format-id ID\n"
+               "       --media-audio-id ID --media-container auto|mkv|mp4|webm|m4a|mp3|opus|flac\n"
+               "       --media-origins-env MASKPILOT_MEDIA_NAME (approved JSON rules, memory only)\n";
         return argc == 1 ? 0 : 2;
     }
     try {

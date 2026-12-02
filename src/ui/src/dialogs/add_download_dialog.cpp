@@ -63,6 +63,7 @@ struct AddDownloadDialog::Impl {
     QCheckBox* live;
     QComboBox* liveFormat;
     QSpinBox *liveDuration, *liveSize;
+    QLineEdit *rtspUsername, *rtspPassword;
     std::int64_t exactLiveBytes = 1024LL * 1024 * 1024;
     ui::MediaSelectionWidget* selection;
     ui::MediaOriginsWidget* origins = nullptr;
@@ -730,8 +731,8 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
     liveForm->addRow(impl_->live);
     impl_->liveFormat = new QComboBox;
     impl_->liveFormat->setObjectName("liveFormat");
-    impl_->liveFormat->addItems(
-        {"HLS → MPEG-TS (.ts)", "HTTP-FLV (.flv)", "DASH → MP4 (.mp4)", "RTMP / RTMPS (.flv)"});
+    impl_->liveFormat->addItems({"HLS → MPEG-TS (.ts)", "HTTP-FLV (.flv)", "DASH → MP4 (.mp4)",
+                                 "RTMP / RTMPS (.flv)", "RTSP / RTSPS (.flv)"});
     liveForm->addRow(t("Stream format", "直播格式"), impl_->liveFormat);
     impl_->liveDuration = new QSpinBox;
     impl_->liveDuration->setObjectName("liveDuration");
@@ -747,23 +748,14 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
     liveForm->addRow(t("Maximum file size", "最大文件大小"), impl_->liveSize);
     connect(impl_->liveSize, &QSpinBox::valueChanged, this,
             [this](int mib) { impl_->exactLiveBytes = static_cast<std::int64_t>(mib) * 1024 * 1024; });
-    auto* liveNote = new QLabel(
-        t("RTMP/RTMPS uses app/stream URLs with classic AVC/AAC or MP3, without HTTP headers. "
-          "Use a direct HLS, HTTP-FLV or clear fMP4 DASH URL. Ordinary TS/FLV and non-DRM AES-128 TS need no "
-          "media "
-          "component. fMP4, discontinuities and separate audio with a matching program clock need a trusted "
-          "local processor in "
-          "Media access; additional origins require explicit approval there. Low-latency HLS uses complete "
-          "segments only. Right-click an active task to finish and save. Limits save complete media; "
-          "pause/cancel never publishes, and resume begins a new recording. DRM and delta playlists are "
-          "unsupported. DASH MP4 needs the trusted local processor; changing periods and low-latency "
-          "partials are unsupported.",
-          "RTMP/RTMPS 使用 app/stream 地址，支持传统 AVC/AAC 或 MP3，不使用 HTTP 请求头。"
-          "填写 HLS、HTTP-FLV 或非加密 fMP4 DASH 直链。普通 TS／FLV 和非 DRM 的 AES-128 TS 无需媒体组件。"
-          "fMP4、不连续片段及节目时钟对齐的独立音轨需在“媒体访问”选择可信本地处理组件；"
-          "额外来源也需在该页明确授权。低延迟 HLS 仅下载完整分片。右键活动任务可结束并保存，"
-          "达到上限时保留完整媒体；暂停／取消不发布文件，继续任务重新录制。不支持 DRM 或增量播放列表。"
-          "DASH MP4 需要可信本地处理组件；不支持变更节目时段或低延迟部分分片。"));
+    impl_->rtspUsername = new QLineEdit;
+    impl_->rtspUsername->setObjectName("rtspUsername");
+    impl_->rtspPassword = new QLineEdit;
+    impl_->rtspPassword->setObjectName("rtspPassword");
+    impl_->rtspPassword->setEchoMode(QLineEdit::Password);
+    liveForm->addRow(t("Source username", "来源用户名"), impl_->rtspUsername);
+    liveForm->addRow(t("Source password", "来源密码"), impl_->rtspPassword);
+    auto* liveNote = new QLabel;
     liveNote->setWordWrap(true);
     liveForm->addRow(liveNote);
     tabs->addTab(liveTab, t("Live recording", "直播录制"));
@@ -823,8 +815,61 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
         if (enabled)
             impl_->live->setChecked(false);
     });
-    auto updateLive = [this] {
+    auto updateLive = [this, liveNote, liveForm, t] {
         const bool enabled = impl_->live->isChecked();
+        liveForm->setRowVisible(impl_->rtspUsername, enabled && impl_->liveFormat->currentIndex() == 4);
+        liveForm->setRowVisible(impl_->rtspPassword, enabled && impl_->liveFormat->currentIndex() == 4);
+        QString note;
+        switch (impl_->liveFormat->currentIndex()) {
+        case 0:
+            note =
+                t("Use a direct HLS playlist. Ordinary TS and non-DRM AES-128 TS need no media component. "
+                  "fMP4, discontinuities and separate audio with a matching program clock need a trusted "
+                  "local processor under Media access. Approve additional origins there. Low-latency "
+                  "HLS uses complete segments; partial/delta playlists and DRM are unsupported.",
+                  "填写 HLS 播放列表直链。普通 TS 和非 DRM 的 AES-128 TS 无需媒体组件；"
+                  "fMP4、不连续片段及节目时钟对齐的独立音轨需在“媒体访问”选择可信本地处理组件，"
+                  "额外来源也需在该页授权。低延迟 HLS 仅下载完整分片，不支持部分分片、增量播放列表或 DRM。");
+            break;
+        case 1:
+            note = t("Use a direct HTTP-FLV stream. Complete FLV tags are saved without a media component. "
+                     "Enter source login under Request and approve additional origins under Media access.",
+                     "填写 HTTP-FLV 直播直链，无需媒体组件，按完整 FLV 标签保存。"
+                     "来源登录信息在“请求”中填写，额外来源在“媒体访问”中授权。");
+            break;
+        case 2:
+            note =
+                t("Use a clear fMP4 DASH manifest and select a trusted local processor under Media access. "
+                  "Single stable periods and complete aligned tracks are supported; DRM, changing periods "
+                  "and low-latency partial units are unsupported. Approve additional origins explicitly.",
+                  "填写非加密 fMP4 DASH 清单，并在“媒体访问”选择可信本地处理组件。"
+                  "支持稳定的单节目时段和完整对齐音视频；不支持 DRM、变更节目时段或低延迟部分分片。"
+                  "额外来源需明确授权。");
+            break;
+        case 3:
+            note = t("Use an RTMP/RTMPS app/stream address with classic AVC video and AAC/MP3 audio. "
+                     "No media component or HTTP headers are used. TLS verification and the selected proxy "
+                     "remain active. RTMPE, RTMPT and vendor-specific authentication are unsupported.",
+                     "填写 RTMP/RTMPS 的 app/stream 地址，支持传统 AVC 视频及 AAC/MP3 音频。"
+                     "无需媒体组件，不使用 HTTP 请求头；保留 TLS 校验和所选代理。"
+                     "不支持 RTMPE、RTMPT 或厂商私有认证。");
+            break;
+        case 4:
+            note = t("Use a direct RTSP/RTSPS TCP stream with H.264 and AAC/G.711. Optional source login "
+                     "stays in memory and must be reentered after restart. Audio/video clocks must align "
+                     "through RTP-Info or RTCP. TLS verification and the selected proxy remain active. "
+                     "UDP, HEVC and SRTP media encryption are unsupported, including RTSPS sources requiring "
+                     "SRTP.",
+                     "填写 RTSP/RTSPS 的 TCP 直链，支持 H.264 与 AAC/G.711。可选来源登录信息仅保存在内存，"
+                     "重启后需重新填写。音视频需通过 RTP-Info 或 RTCP 对齐时钟；保留 TLS 校验和所选代理。"
+                     "不支持 UDP、HEVC 或 SRTP 媒体加密，包括要求 SRTP 的 RTSPS 来源。");
+            break;
+        }
+        liveNote->setText(
+            note + "\n\n" +
+            t("Right-click an active task to finish and save. Limits keep complete media; pause/cancel "
+              "never publishes, and resume begins a new recording.",
+              "右键活动任务可结束并保存。达到上限时保留完整媒体；暂停／取消不发布文件，继续任务重新录制。"));
         for (QWidget* widget :
              {static_cast<QWidget*>(impl_->liveFormat), static_cast<QWidget*>(impl_->liveDuration),
               static_cast<QWidget*>(impl_->liveSize)})
@@ -906,6 +951,9 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
         if (error.empty() && impl_->live->isChecked() && impl_->liveFormat->currentIndex() == 3 &&
             !(spec.url.starts_with("rtmp://") || spec.url.starts_with("rtmps://")))
             error = "RTMP recording requires an RTMP or RTMPS app/stream address.";
+        if (error.empty() && impl_->live->isChecked() && impl_->liveFormat->currentIndex() == 4 &&
+            !(spec.url.starts_with("rtsp://") || spec.url.starts_with("rtsps://")))
+            error = "RTSP recording requires an RTSP or RTSPS source address.";
         if (error.empty() && isEd2kUrl(spec.url) && !spec.startPaused && spec.ed2k.servers.empty() &&
             spec.ed2k.sources.empty() && spec.ed2k.kadNodes.empty() &&
             parseEd2kFileLink(spec.url).sources.empty())
@@ -984,11 +1032,21 @@ DownloadSpec AddDownloadDialog::specification() const {
     if (impl_->live->isChecked()) {
         s.kind = TransferKind::Live;
         s.audioOnly = false;
-        s.live.format = impl_->liveFormat->currentIndex() == 3
+        s.live.format = impl_->liveFormat->currentIndex() >= 3
                             ? LiveFormat::Flv
                             : static_cast<LiveFormat>(impl_->liveFormat->currentIndex());
         s.live.durationSeconds = impl_->liveDuration->value();
         s.live.maxBytes = impl_->exactLiveBytes;
+        if (impl_->liveFormat->currentIndex() == 4 &&
+            (!impl_->rtspUsername->text().isEmpty() || !impl_->rtspPassword->text().isEmpty())) {
+            if (impl_->rtspUsername->text().isEmpty() || impl_->rtspUsername->text().contains(':'))
+                throw std::invalid_argument("Enter an RTSP username without a colon.");
+            s.authorization =
+                "Basic " + (impl_->rtspUsername->text().toUtf8() + ':' + impl_->rtspPassword->text().toUtf8())
+                               .toBase64()
+                               .toStdString();
+            s.originAuthenticationRequired = true;
+        }
     }
     s.mediaDownloader = nativePath(impl_->downloader->text());
     s.mediaMuxer = nativePath(impl_->muxer->text());
@@ -1108,6 +1166,18 @@ void AddDownloadDialog::setSpecification(const DownloadSpec& spec) {
         spec.proxyAuthenticationRequired || !spec.proxyUsername.empty() || !spec.proxyPassword.empty());
     impl_->cookie->setText(QString::fromStdString(spec.cookie));
     impl_->authorization->setText(QString::fromStdString(spec.authorization));
+    impl_->rtspUsername->clear();
+    impl_->rtspPassword->clear();
+    if ((spec.url.starts_with("rtsp://") || spec.url.starts_with("rtsps://")) &&
+        spec.authorization.starts_with("Basic ")) {
+        const auto raw = QByteArray::fromBase64Encoding(
+            QByteArray::fromStdString(spec.authorization.substr(6)), QByteArray::AbortOnBase64DecodingErrors);
+        if (raw && raw.decoded.indexOf(':') > 0) {
+            const auto colon = raw.decoded.indexOf(':');
+            impl_->rtspUsername->setText(QString::fromUtf8(raw.decoded.left(colon)));
+            impl_->rtspPassword->setText(QString::fromUtf8(raw.decoded.mid(colon + 1)));
+        }
+    }
     impl_->checksum->setText(QString::fromStdString(spec.expectedSha256));
     impl_->ftpUsername->setText(QString::fromStdString(spec.ftpUsername));
     impl_->ftpPassword->setText(QString::fromStdString(spec.ftpPassword));
@@ -1133,7 +1203,9 @@ void AddDownloadDialog::setSpecification(const DownloadSpec& spec) {
         headers << QString::fromStdString(name + ": " + value);
     impl_->headers->setPlainText(headers.join('\n'));
     impl_->media->setChecked(spec.kind == TransferKind::Media);
-    impl_->liveFormat->setCurrentIndex((spec.url.starts_with("rtmp://") || spec.url.starts_with("rtmps://"))
+    impl_->liveFormat->setCurrentIndex((spec.url.starts_with("rtsp://") || spec.url.starts_with("rtsps://"))
+                                           ? 4
+                                       : (spec.url.starts_with("rtmp://") || spec.url.starts_with("rtmps://"))
                                            ? 3
                                            : static_cast<int>(spec.live.format));
     impl_->liveDuration->setValue(spec.live.durationSeconds);

@@ -1,6 +1,6 @@
 #include "rtmp_recording.h"
-#include "../network/stream_connection.h"
 #include "rtmp_protocol.h"
+#include "stream_session.h"
 #include <QUrlQuery>
 #include <algorithm>
 #include <chrono>
@@ -11,59 +11,31 @@
 #include <thread>
 namespace maskpilot::live {
 namespace {
-struct Boundary {};
+using Boundary = StreamBoundary;
 using Clock = std::chrono::steady_clock;
 using namespace rtmp;
 class Session {
     const DownloadSpec& spec_;
-    TransferControl& control_;
     Recording& record_;
-    network::StreamConnection connection_;
+    StreamSession connection_;
     Decoder decoder_;
     std::uint64_t received_ = 0, acknowledged_ = 0;
     std::uint32_t window_ = 0, stream_ = 0;
-    Clock::time_point rateAt_ = Clock::now();
-    std::int64_t rateBytes_ = 0;
     bool connected_ = false, created_ = false, playing_ = false, aac_ = false, avc_ = false;
     std::optional<std::uint32_t> base_, audioTime_, videoTime_;
     bool audioPayload_ = false, videoPayload_ = false;
-    void check() {
-        record_.check();
-        if (record_.ended())
-            throw Boundary{};
-        record_.progress();
-    }
+    void check() { connection_.check(); }
     QByteArray read(std::size_t n, bool media = false) {
-        auto bytes = connection_.read(
-            n, [&] { check(); },
-            [&](std::size_t got) {
-                received_ += got;
-                if (window_ && received_ - acknowledged_ >= window_) {
-                    send(3, integer(static_cast<std::uint32_t>(received_)), 0, 2);
-                    acknowledged_ = received_;
-                }
-                if (media && control_.payloadBudget && control_.payloadBudget->accept(got) != got)
-                    throw Interrupted{};
-                const auto limit = control_.speedLimit.load();
-                if (limit <= 0) {
-                    rateAt_ = Clock::now();
-                    rateBytes_ = 0;
-                    return;
-                }
-                rateBytes_ += got;
-                while (std::chrono::duration<double>(Clock::now() - rateAt_).count() * limit < rateBytes_) {
-                    check();
-                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-                }
-                if (Clock::now() - rateAt_ >= std::chrono::seconds(1)) {
-                    rateAt_ = Clock::now();
-                    rateBytes_ = 0;
-                }
-            });
-        return bytes;
+        return connection_.read(n, media, [&](std::size_t got) {
+            received_ += got;
+            if (window_ && received_ - acknowledged_ >= window_) {
+                send(3, integer(static_cast<std::uint32_t>(received_)), 0, 2);
+                acknowledged_ = received_;
+            }
+        });
     }
     void send(unsigned type, const QByteArray& body, std::uint32_t stream = 0, unsigned channel = 3) {
-        connection_.write(encode({0, stream, type, body}, channel), [&] { check(); });
+        connection_.write(encode({0, stream, type, body}, channel));
     }
     void invoke(const QString& name, double id, const QVariantList& args = {}, std::uint32_t stream = 0) {
         QByteArray bytes = amf(name) + amf(id);
@@ -270,8 +242,7 @@ class Session {
 
   public:
     Session(const DownloadSpec& spec, TransferControl& control, Recording& record)
-        : spec_(spec), control_(control), record_(record),
-          connection_(endpoint(spec), spec, [&] { check(); }) {}
+        : spec_(spec), record_(record), connection_(endpoint(spec), spec, control, record) {}
     void run() {
         try {
             execute();
@@ -285,12 +256,12 @@ class Session {
         QByteArray c1(1536, 0);
         if (RAND_bytes(reinterpret_cast<unsigned char*>(c1.data() + 8), 1528) != 1)
             throw std::runtime_error("Cannot create RTMP handshake entropy.");
-        connection_.write(QByteArray(1, 3) + c1, [&] { check(); });
+        connection_.write(QByteArray(1, 3) + c1);
         const auto s0 = read(1);
         if (s0[0] != 3)
             throw std::runtime_error("Unsupported RTMP handshake version.");
         const auto s1 = read(1536);
-        connection_.write(s1, [&] { check(); });
+        connection_.write(s1);
         const auto s2 = read(1536);
         if (s2.left(4) != c1.left(4) || s2.mid(8) != c1.mid(8))
             throw std::runtime_error("RTMP source requires an unsupported handshake profile.");
