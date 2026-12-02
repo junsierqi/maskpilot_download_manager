@@ -48,7 +48,8 @@ TEST(FtpDirectoryNative, NestedPlainAndBothTlsModesTransferAndPersist) {
         DirectoryFixture fixture(mode);
         QTemporaryDir temporary;
         ASSERT_TRUE(temporary.isValid());
-        const std::filesystem::path root(temporary.path().toStdU16String());
+        const auto root =
+            std::filesystem::canonical(std::filesystem::path(temporary.path().toStdU16String()));
         DownloadSpec spec;
         spec.url = fixture.url;
         spec.destination = root / "tree";
@@ -106,7 +107,8 @@ TEST(FtpDirectoryNative, FailedCancelledAndUntrustedTreesNeverCreateOutput) {
     QTemporaryDir temporary;
     DownloadSpec spec;
     spec.url = fixture.url;
-    spec.destination = std::filesystem::path(temporary.path().toStdU16String()) / "untouched";
+    spec.destination =
+        std::filesystem::canonical(std::filesystem::path(temporary.path().toStdU16String())) / "untouched";
     const auto inspector = makeFtpDirectoryInspector();
     for (const auto* directory : {"unsafe/", "linked/", "oversized/", "deep/", "missing/", "many/"}) {
         auto bad = spec;

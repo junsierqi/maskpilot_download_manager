@@ -166,6 +166,8 @@ complete bounded tree without creating tasks or output directories. The next
 batch window preserves relative paths and lets you edit requests before adding
 ordinary paused tasks to the selected queue. Resume them through the task list.
 Saved receipts and retries follow the normal batch flow; credentials are memory-only.
+Choose the real local directory path: linked or non-directory output ancestors
+are refused, including aliases that resolve through a symbolic link.
 
 The server must support machine-readable `MLSD`; unsupported listings, links,
 unsafe/conflicting names and incomplete traversal fail explicitly. Limits are

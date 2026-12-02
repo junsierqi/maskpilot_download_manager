@@ -1,4 +1,6 @@
+#include <QTemporaryDir>
 #include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <maskpilot/application/ftp_directory.h>
 
@@ -31,7 +33,7 @@ TEST(FtpDirectory, RejectsUnsafeAmbiguousAndUnboundedListings) {
 TEST(FtpDirectory, RejectsIncompatibleRequestsBeforeNetwork) {
     DownloadSpec spec;
     spec.url = "ftp://example.invalid/tree/";
-    spec.destination = std::filesystem::temp_directory_path() / newTaskId();
+    spec.destination = std::filesystem::canonical(std::filesystem::temp_directory_path()) / newTaskId();
     EXPECT_NO_THROW(validateFtpDirectoryRequest(spec));
     EXPECT_FALSE(std::filesystem::exists(spec.destination));
     for (const auto* url : {"https://example.invalid/", "ftp://example.invalid/tree/?query",
@@ -43,3 +45,37 @@ TEST(FtpDirectory, RejectsIncompatibleRequestsBeforeNetwork) {
     spec.expectedSha256 = std::string(64, 'a');
     EXPECT_THROW(validateFtpDirectoryRequest(spec), std::invalid_argument);
 }
+#ifndef _WIN32
+TEST(FtpDirectory, CanonicalOwnedRootsAcceptButActualLinkedAndNonDirectoryAncestorsRefuse) {
+    QTemporaryDir temporary;
+    ASSERT_TRUE(temporary.isValid());
+    const std::filesystem::path raw(temporary.path().toStdU16String());
+    const auto root = std::filesystem::canonical(raw);
+    DownloadSpec spec;
+    spec.url = "ftp://example.invalid/tree/";
+    spec.destination = root / "output";
+    EXPECT_NO_THROW(validateFtpDirectoryRequest(spec));
+    EXPECT_FALSE(std::filesystem::exists(spec.destination));
+    // A host's temporary-directory alias is deliberately not an unlinked root.
+    if (raw != root) {
+        auto alias = spec;
+        alias.destination = raw / "output";
+        EXPECT_THROW(validateFtpDirectoryRequest(alias), std::invalid_argument);
+    }
+    std::filesystem::create_directory(root / "real");
+    std::filesystem::create_directory_symlink(root / "real", root / "linked");
+    for (const auto& destination : {root / "linked", root / "linked" / "child"}) {
+        auto linked = spec;
+        linked.destination = destination;
+        EXPECT_THROW(validateFtpDirectoryRequest(linked), std::invalid_argument);
+    }
+    {
+        std::ofstream file(root / "regular");
+        file << "preserve";
+    }
+    spec.destination = root / "regular" / "child";
+    EXPECT_THROW(validateFtpDirectoryRequest(spec), std::invalid_argument);
+    EXPECT_EQ(std::filesystem::file_size(root / "regular"), 8U);
+    EXPECT_TRUE(std::filesystem::is_empty(root / "real"));
+}
+#endif

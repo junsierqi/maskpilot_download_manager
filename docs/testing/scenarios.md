@@ -193,6 +193,12 @@ cancellable discovery; injected discovery input is distinct from native protocol
 acceptance. Listings create no tasks or output directories. Controlled local
 servers do not qualify every public server or legacy LIST dialect.
 
+Directory fixtures resolve their own existing temporary root to its real path
+before deriving output paths, including macOS system temporary-directory aliases.
+Production still rejects linked output ancestors. Native POSIX tests additionally
+create a real directory symlink and a regular-file ancestor and require refusal;
+canonical fixture setup never authorizes following a user-supplied link.
+
 ## Kad source discovery
 
 `ctest --test-dir <build> -R 'Kad|Ed2k|kad_product_path|TaskList' --output-on-failure --no-tests=error`

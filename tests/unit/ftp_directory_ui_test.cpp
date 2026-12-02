@@ -67,7 +67,8 @@ TEST_F(FtpDirectoryUi, CancellationWaitsForWorkerWithoutAcceptingPartialResult) 
     QTemporaryDir temporary;
     DownloadSpec spec;
     spec.url = "ftp://example.invalid/tree/";
-    spec.destination = std::filesystem::path(temporary.path().toStdU16String()) / "output";
+    spec.destination =
+        std::filesystem::canonical(std::filesystem::path(temporary.path().toStdU16String())) / "output";
     std::atomic_bool entered{false};
     ui::FtpDirectoryDialog dialog(
         spec,
@@ -92,7 +93,8 @@ TEST_F(FtpDirectoryUi, InvalidInputFailsBeforeInspectorAndEmptyResultStaysOpen) 
     QTemporaryDir temporary;
     DownloadSpec spec;
     spec.url = "https://example.invalid/tree/";
-    spec.destination = std::filesystem::path(temporary.path().toStdU16String()) / "output";
+    spec.destination =
+        std::filesystem::canonical(std::filesystem::path(temporary.path().toStdU16String())) / "output";
     std::atomic_int calls{0};
     ui::FtpDirectoryDialog dialog(
         spec,
@@ -115,7 +117,7 @@ TEST_F(FtpDirectoryUi, InvalidInputFailsBeforeInspectorAndEmptyResultStaysOpen) 
 }
 TEST_F(FtpDirectoryUi, ActualMenuReviewKeepsPathsQueueAndDurablePausedReceipts) {
     QTemporaryDir temporary;
-    const std::filesystem::path root(temporary.path().toStdU16String());
+    const auto root = std::filesystem::canonical(std::filesystem::path(temporary.path().toStdU16String()));
     auto store = makeSqliteStore(root / "tasks.db");
     DownloadService service(std::move(store.tasks), makeUnifiedTransferFactory(), root / "parts", {},
                             QueueDependencies{std::move(store.queues), makeQueueCivilTime(),
@@ -196,7 +198,7 @@ TEST_F(FtpDirectoryUi, ActualMenuReviewKeepsPathsQueueAndDurablePausedReceipts) 
 }
 TEST_F(FtpDirectoryUi, DirectoryActionNeverOverwritesExistingBatchDraft) {
     QTemporaryDir temporary;
-    const std::filesystem::path root(temporary.path().toStdU16String());
+    const auto root = std::filesystem::canonical(std::filesystem::path(temporary.path().toStdU16String()));
     DownloadService service(makeSqliteRepository(root / "tasks.db"), makeUnifiedTransferFactory(),
                             root / "parts");
     MainWindow window(service);

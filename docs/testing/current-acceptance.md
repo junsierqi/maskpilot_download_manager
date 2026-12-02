@@ -206,3 +206,24 @@ including actual authenticated media (73.30 seconds), origin restrictions
 silent-Muxed/mixed-VideoOnly refusal, Qt controls and macOS selection regression.
 The macOS script now includes the lowercase Kad product fixture. This focused
 local result is separate from whole-suite, hosted-platform or long-run evidence.
+
+## Combined portable-gate findings
+
+At `bbaafca`, Windows local full CTest passed 435/435 in 1512.11 seconds, with all
+413 frozen files unchanged. Linux hosted CI passed 421/421 in 768.80 seconds,
+48 extension tests, and the additional real media/Qt/output/scan/guard script.
+The first macOS ARM preflight passed 6/6, but its full native selection failed
+6 of 412 cases: FTP directory fixtures used linked temporary-directory aliases,
+violating the deliberate no-linked-output contract before actual enumeration.
+Those failures remain retained and are not passing macOS qualification.
+
+The portable repair resolves only fixture-owned existing temporary roots before
+deriving new destinations. Production path validation and original deadlines
+remain intact; native POSIX coverage creates actual linked and non-directory
+ancestors and requires refusal. Matching-source hosted reruns qualify the repair;
+the preceding local/Linux results retain their original commit boundaries.
+
+Windows affected FTP/selection checks passed 10/10 in 13.97 seconds after fixture
+repair. The compiled product CLI retained the exact site-qualified SHA-256 above;
+only tests and these explanatory records changed. Actual directory-symlink
+qualification is POSIX-specific and runs on the native Linux/macOS jobs.
