@@ -10,7 +10,7 @@ The candidate covers core downloading but **does not complete the original full 
 |---|---|---|
 | Segmentation | Initial and idle-connection tail splitting, up to 8 active connections/256 durable extents, single-stream fallback | Public-server throughput compatibility and current-version long runs |
 | Queues/schedules | Named queues, concurrency/rates, manual versus policy waiting, fairness/priority, one-time start/stop, zoned weekly windows, UTC-day/conservative rolling HTTP/FTP/SFTP/ED2K/native-live budgets | BT/on-demand budgets, per-byte rolling timestamps, ISP traffic limits |
-| Batches/sites | Text/templates/page discovery, confirmation/retry; bounded public same-origin recursion, depth/path/type filters, preview, offline rewrite, immutable revisions, manual/finite periodic full sync | Other-origin scope, dynamic/login reconstruction, incremental deduplication, old-version cleanup |
+| Batches/sites | Multi-protocol batch preview/per-item request editing/durable paused receipts and retry, clipboard/MIME/local-torrent entry; text/templates/page discovery; bounded public same-origin recursion, depth/path/type filters, preview, offline rewrite, immutable revisions, manual/finite periodic full sync | Other-origin scope, dynamic/login reconstruction, incremental deduplication, old-version cleanup |
 | Protocol/authentication | HTTP/HTTPS, explicit standalone single-attempt POST, FTP/FTPS, SHA-256-pinned SFTP password/key downloads, BT/magnets, standalone native ED2K with configured index/direct sources, custom headers/cookies, memory-only origin login, optional native proxy vault and profiles; isolated BT HTTP CONNECT/SOCKS5 TCP and explicit-origin media/live login | Interactive origin auth, BT HTTPS/UDP proxies, browser POST-body interception, DASH/RTMP live, DRM, partial segments, unaligned audio |
 | ED2K | Native TCP index/source discovery, remote queues, bounded classic/extended/compressed frames, 32/64-bit requests, MD4 parts/file and optional AICH, verified restart, Qt/CLI/store/import-export, shared per-route peer arbitration | Kad, low-ID callbacks, upload/seeding, required encryption, IPv6, HTTP source fallback; public-network and long-run acceptance |
 | Browser/media | Chrome/Edge developer and Firefox 150+ temporary extensions; observed-GET interception/recovery, browser-retained POST, optional panel/resources, public and desktop-authorized origin media, actual format/ID/container checks | Store signatures, other browsers, private/partitioned login, POST-body interception, ongoing site qualification |
@@ -36,7 +36,7 @@ Master supports bounded HLS/HTTP-FLV recording, duration/size limits, finish/sav
 | F-09 | Batch/resources/project coordinator/atomic manifest/content handling/no-replace publish/Qt/CLI | Bounded public page/style/resource work, explicit start, origin/type limits, pause/restart, offline navigation, manual update/explicit finite full sync; app-open only, pause/failure disables cycles |
 | F-10 | Independent inspection/private process/shared adapter and native live engine | Actual MP4/HLS/DASH IDs/containers/audio merge; public/explicit-origin login with authenticated HTTP/SOCKS5, guarded local processing, redownload on resume. TS/AES-128/ranges, optional local fMP4/aligned audio/discontinuities, complete low-latency fallback and HTTP-FLV; live resumes afresh |
 | F-11 (partial) | Optional parser/component management | Missing/broken tools diagnosed; no maintained site compatibility list |
-| F-12 | URL/request refresh/identity checks | Changed URLs cannot mix resource versions; refreshed credentials remain process-local |
+| F-12 | URL/request refresh/identity checks | Durable URL futures and explicit menu feedback; failed saves preserve memory/database; ED2K identity remains fixed. Changed URLs cannot mix resource versions; refreshed credentials remain process-local |
 | F-13 | SHA/same-volume publication/error state | Bad ranges/digests never publish; no overwrite; full disk-failure environments separate |
 | F-14 | Bilingual UI/install/uninstall/offline recovery/rollback/migrations | Upgrade backups; smoke removes development PATH; rollback covers files only; clean systems separate |
 | F-15 (partial) | FTP/FTPS adapter/request options | Local FTP/TLS faults; no remote browsing/recursive FTP crawl |
@@ -47,3 +47,18 @@ Master supports bounded HLS/HTTP-FLV recording, duration/size limits, finish/sav
 ## Context increments
 
 Native credential storage, actor-owned contexts, and v2 broker composition are separate foundations. One coordinator owns identity/deduplication/route snapshots/source grants/revocation; ordinary interfaces expose only current-context summaries. Existing extensions remain v1 standalone clients. Real Qt/native regressions cover vault save/forget, profile management/filtering/creation/rebind/revoke/reactivate/import retry. Successful revocation clears durable references; failures are retryable. Browser-project issuance, multi-DPI, and clean-system acceptance remain separate.
+
+
+## Standalone development priorities
+
+Fingerprint-browser integration is deferred by the maintainer. Existing browser interfaces stay available, but current development first completes independent desktop/CLI workflows. Online discovery, signing and formal distribution are also deferred. The priorities below are a backlog, not claims that every item is implemented or already a confirmed defect.
+
+| Order | Work | Acceptance before completion |
+|---|---|---|
+| 1 | Qualify the existing native cohort | Matching-source full Windows/Linux/both-macOS CI; frozen runtime preflight followed by renewed eight-hour acceptance, exact bytes/hashes and owned cleanup. Include explicit direct/proxy route cases; short/loopback checks do not qualify every public source. The retained failed soak remains failed. |
+| 2 | Finish daily standalone interaction | Batch review, per-request settings, partial-save retry, clipboard/drop and URL receipts now have real Qt/service/store checks. Independently inspect large queues, actionable task diagnostics, keyboard access and native high-DPI/narrow-window behavior before declaring remaining defects or adding UI changes. |
+| 3 | Design file-source packaging and mirrors | Metalink manifests/multiple mirrors remain unimplemented. Establish bounded parsing, resource identity, per-origin credentials, mirror failover and identical final hashes before adding a new task format; never concatenate unverifiable resources. |
+| 4 | Extend P2P only with explicit engine contracts | Kad, low-ID callbacks, ED2K upload/encryption/IPv6 and BT HTTPS/UDP proxy support remain separate designs. Require deterministic peer fixtures, isolation, pause/restart and file integrity; a recognized URL alone is insufficient. |
+| 5 | Expand recording/site compatibility selectively | DASH live, RTMP/RTSP and unsupported HLS variants remain unsupported; select bounded lawful fixtures and failure contracts before implementation. Maintain explicit tested site/tool combinations rather than promising universal extraction. |
+
+Architecture, migrations and output protection evolve through focused verified commits on `master`. Keep existing engines independent and use the shared task coordinator; feature additions cannot substitute for repairing or qualifying existing paths.

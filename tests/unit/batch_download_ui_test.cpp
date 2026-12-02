@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QComboBox>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFile>
@@ -20,6 +21,7 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
+#include <QVariant>
 #include <atomic>
 #include <gtest/gtest.h>
 #include <maskpilot/infrastructure/adapters.h>
@@ -222,6 +224,11 @@ TEST_F(BatchDownloadUi, CloseWaitsForCurrentReceiptAndDoesNotContinueBatch) {
 }
 TEST_F(BatchDownloadUi, SftpUsesExistingEditorAndNeverSavesWithoutTrustedPin) {
     Fixture f;
+    QueueConfiguration configuration;
+    configuration.name = "SFTP batch queue";
+    const auto queue = f.service->configureQueue(configuration).get();
+    f.state->queueId = queue.id;
+    f.state->queueName = QString::fromStdString(queue.name);
     auto dialog = f.dialog();
     f.preview(*dialog, "sftp://127.0.0.1:1/owned.bin");
     EXPECT_FALSE(control<QPushButton>(*dialog, "batchAdd")->isEnabled());
@@ -239,6 +246,9 @@ TEST_F(BatchDownloadUi, SftpUsesExistingEditorAndNeverSavesWithoutTrustedPin) {
         }
         driver.stop();
         EXPECT_FALSE(control<QCheckBox>(*editor, "addPaused")->isEnabled());
+        EXPECT_FALSE(control<QComboBox>(*editor, "downloadQueue")->isEnabled());
+        EXPECT_EQ(control<QComboBox>(*editor, "downloadQueue")->currentData().toString(),
+                  QString::fromStdString(queue.id));
         pin->setText("SHA256:" + QString(43, 'A'));
         control<QLineEdit>(*editor, "sftpUsername")->setText("owned-user");
         control<QLineEdit>(*editor, "sftpPassword")->setText("owned-transient-password");
@@ -258,6 +268,8 @@ TEST_F(BatchDownloadUi, SftpUsesExistingEditorAndNeverSavesWithoutTrustedPin) {
     ASSERT_TRUE(until([&] { return !f.state->rows[0].taskId.isEmpty(); }));
     EXPECT_TRUE(f.state->rows[0].spec.sftp.password.empty());
     EXPECT_EQ(f.service->snapshot().front().state, TaskState::Paused);
+    EXPECT_EQ(f.service->snapshot().front().queueId, queue.id);
+    EXPECT_EQ(f.faults->workers, 0);
 }
 TEST_F(BatchDownloadUi, DestinationCollisionRequiresExplicitEdit) {
     Fixture f;
@@ -349,6 +361,20 @@ struct ModalBudget {
         timer.start(15000);
     }
 };
+// External MIME providers can retain raw bytes. Base setData eagerly converts URI lists,
+// so it cannot model that interface for classic ED2K links.
+class RawUriListMime final : public QMimeData {
+    QByteArray bytes_;
+
+  public:
+    explicit RawUriListMime(QByteArray bytes) : bytes_(std::move(bytes)) {}
+    QStringList formats() const override { return {"text/uri-list"}; }
+
+  protected:
+    QVariant retrieveData(const QString& format, QMetaType) const override {
+        return format == "text/uri-list" ? QVariant(bytes_) : QVariant{};
+    }
+};
 void drop(MainWindow& window, const QMimeData& mime) {
     QDragEnterEvent enter(QPoint(15, 15), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
     QCoreApplication::sendEvent(&window, &enter);
@@ -423,6 +449,71 @@ TEST_F(BatchDownloadUi, UnsupportedFileDropReportsAnIssue) {
     drop(window, mime);
     EXPECT_TRUE(window.statusBar()->currentMessage().contains("No supported"));
     EXPECT_TRUE(f.service->snapshot().empty());
+}
+TEST_F(BatchDownloadUi, RawEd2kUriListReachesSingleRequestReviewIntact) {
+    Fixture f;
+    MainWindow window(*f.service);
+    ModalBudget budget;
+    const QString source = "ed2k://|file|x.bin|3|a448017aaf21d8525fc10ae87aa6729d|/";
+    RawUriListMime mime(source.toUtf8() + "\r\n");
+    bool observed = false;
+    QTimer::singleShot(30, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        observed = control<QLineEdit>(*dialog, "downloadUrl")->text() == source;
+        dialog->reject();
+    });
+    drop(window, mime);
+    EXPECT_TRUE(observed) << "Classic ED2K URI-list source was lost before request review";
+    EXPECT_TRUE(f.service->snapshot().empty());
+    EXPECT_EQ(f.faults->workers, 0);
+}
+TEST_F(BatchDownloadUi, MixedRawUriListPreservesEd2kAndEncodedWebPathWhileSkippingComments) {
+    Fixture f;
+    MainWindow window(*f.service);
+    ModalBudget budget;
+    const QString ed2k = "ed2k://|file|x.bin|3|a448017aaf21d8525fc10ae87aa6729d|/";
+    const QString web = "https://example.invalid/a%20b.bin";
+    RawUriListMime mime("# Owned URI-list comment\r\n" + ed2k.toUtf8() + "\r\n" + web.toUtf8() + "\r\n");
+    bool observed = false;
+    QTimer::singleShot(30, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        const auto input = control<QPlainTextEdit>(*dialog, "batchInput")->toPlainText();
+        EXPECT_TRUE(input.contains(ed2k));
+        EXPECT_TRUE(input.contains(web));
+        EXPECT_FALSE(input.contains("Owned URI-list comment"));
+        control<QPushButton>(*dialog, "batchPreview")->click();
+        observed = control<QTableWidget>(*dialog, "batchRows")->rowCount() == 2;
+        dialog->reject();
+    });
+    drop(window, mime);
+    EXPECT_TRUE(observed) << "Mixed MIME review omitted a supported source";
+    EXPECT_TRUE(f.service->snapshot().empty());
+    EXPECT_EQ(f.faults->workers, 0);
+}
+TEST_F(BatchDownloadUi, ConvertedUriListUsesOriginalEd2kTextWithoutInventingAnAddress) {
+    Fixture f;
+    MainWindow window(*f.service);
+    ModalBudget budget;
+    const QString source = "ed2k://|file|x.bin|3|a448017aaf21d8525fc10ae87aa6729d|/";
+    QMimeData mime;
+    mime.setData("text/uri-list", source.toUtf8() + "\r\n");
+    mime.setText(source);
+    bool observed = false;
+    QTimer::singleShot(30, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        observed = control<QLineEdit>(*dialog, "downloadUrl")->text() == source;
+        dialog->reject();
+    });
+    drop(window, mime);
+    EXPECT_TRUE(observed);
+    EXPECT_TRUE(f.service->snapshot().empty());
+    EXPECT_EQ(f.faults->workers, 0);
 }
 TEST_F(BatchDownloadUi, IncomingLinksCannotOverwriteExistingPreview) {
     Fixture f;

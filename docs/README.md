@@ -5,6 +5,7 @@
 - [Main README](../README.md): getting started, download formats, settings, browser handoff, and source builds.
 - [Support matrix](product/support-matrix.md): protocols, formats, authentication, recovery, and platform boundaries.
 - [Feature mapping](product/feature-matrix.md): original goals, implementations, remaining gaps, and evidence limits.
+- [Standalone priorities](product/feature-matrix.md#standalone-development-priorities): ordered local work and acceptance; fingerprint-browser integration and formal distribution are deferred.
 
 ## Development and interfaces
 

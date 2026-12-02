@@ -4,9 +4,11 @@ A C++20/Qt 6 Widgets download manager with native Windows, Linux, and macOS buil
 
 **Current `master`** contains completed increments, including browser-assisted link/login recovery, periodic site synchronization, rolling native-payload budgets, and optional completion scanning. Daily work uses current `master` and focused verified commits, not divergent long-lived feature branches. Frozen 0.2.0/0.3.0 packages remain separate: their long-run evidence does not qualify current development code. Local validation/candidate packages are the present scope; online updates and formal release are deferred. See [features and gaps](docs/product/feature-matrix.md).
 
-Native macOS builds and core/platform tests pass on macOS 15 Apple Silicon and Intel; see the [recorded CI snapshot](docs/testing/scenarios.md#hosted-ci-snapshot). This qualifies the selected native core paths, not native visual behavior, optional media tools, real-browser installation, or formal distribution. See [macOS acceptance](docs/testing/macos-acceptance.md) for prerequisites and remaining checks.
+Native macOS builds and core/platform tests pass on macOS 15 Apple Silicon and Intel; see the [qualified native cohort](docs/testing/current-acceptance.md#hosted-native-ci-qualified-cohort) for its exact commit and case counts. This qualifies selected native core paths, not visual behavior, optional media tools, real-browser installation or formal distribution. See [macOS acceptance](docs/testing/macos-acceptance.md) for prerequisites and remaining checks.
 
 ## Reading guide
+
+Current development prioritizes the standalone downloader. Fingerprint-browser integration is deferred; existing browser interfaces remain available. Follow the [ordered standalone priorities](docs/product/feature-matrix.md#standalone-development-priorities) for remaining work and acceptance boundaries.
 
 | Goal | Entry points |
 |---|---|
@@ -56,7 +58,9 @@ Extract a candidate ZIP and run `maskpilot.exe`, or use `Install.cmd` for curren
 1. Choose New download, enter a URL/destination, and set advanced connections, digest, proxy, headers, task rate, or schedule as needed.
 2. Use toolbar/context actions to pause, resume, reprioritize, redownload, or refresh links/login. Removing records preserves final files; cancellation cleans owned cache.
 3. Settings control concurrency, global rates, category directories, English/Simplified Chinese, tray behavior, and completion actions. Exit/shutdown has a cancellable countdown.
-4. Batch add extracts links or expands numeric templates. Task-list import previews paths/routes/authentication before adding paused independent tasks; failed saves allow retrying leftovers. See the [list format](docs/protocols/task-list.md).
+4. Batch downloads previews HTTP(S), FTP(S), SFTP, magnets, ED2K and `torrent:` local sources, or expands `file{001..010}.zip` templates (at most 1000 unique sources). Edit individual requests to supply login, a trusted SFTP host pin, or distinct output names, then choose **Add ready paused**. Saved rows retain receipts; retry skips them. Closing waits for the current save and preserves remaining rows within this application session. **Start new batch** discards only the draft/receipts, preserving saved tasks. Attempted requests stay immutable for reliable retry; start a new batch to change them.
+5. New download reads supported clipboard links; multiple links and multi-item drops open batch review. Local `.torrent` files can be dropped. Incoming links never overwrite an existing preview: finish/discard it, then submit them again. **Update URL** reports a durable save or an explicit failure and keeps the task paused; use **Edit request / sign-in** for POST bodies or login/SSH settings.
+6. Task-list import separately previews paths/routes/authentication before adding paused independent tasks; failed saves allow retrying leftovers. See the [list format](docs/protocols/task-list.md).
 
 HTTP byte resume requires verifiable strong resource identity and Range support; otherwise restart safely. Idle connections can split a sufficiently large remaining extent, up to 8 active connections and 256 durable extents per task. Small remainders stay unsplit; throughput improvement is not universal. Authentication headers/cookies are process-local. Signed original URLs persist in the local database/explicit exports; protect data directories and exported files.
 

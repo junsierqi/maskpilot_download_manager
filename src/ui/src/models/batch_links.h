@@ -2,6 +2,8 @@
 #include <QStringList>
 
 namespace maskpilot::ui {
+inline constexpr qsizetype maxBatchInputBytes = 4 * 1024 * 1024;
+inline constexpr qsizetype maxBatchInputLines = 10000;
 struct BatchLinks {
     QStringList links, issues;
     qsizetype duplicates = 0;

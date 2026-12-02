@@ -424,7 +424,7 @@ MainWindow::MainWindow(DownloadService& service, QWidget* parent)
     addFilter(p.t("Scheduled", "计划任务"), "scheduled", ui::Icon::Clock);
     addFilter(p.t("Completed", "已完成"), "completed", ui::Icon::Check);
     addFilter(p.t("Needs attention", "需要处理"), "attention", ui::Icon::Alert);
-    addGroup(p.t("BITTORRENT", "种子传输"));
+    addGroup(p.t("P2P TRANSFERS", "P2P 传输"));
     addFilter(p.t("BT / Magnet", "BT / 磁力"), "torrent", ui::Icon::Torrent);
     addFilter("ED2K", "ed2k", ui::Icon::Download);
     addFilter(p.t("Seeding", "正在做种"), "seeding", ui::Icon::Upload);
@@ -994,19 +994,59 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* event) {
 void MainWindow::dropEvent(QDropEvent* event) {
     QString text;
     bool multipleItems = false;
-    if (event->mimeData()->hasUrls() && !event->mimeData()->urls().isEmpty()) {
-        QStringList sources;
-        for (const auto& url : event->mimeData()->urls()) {
-            if (url.isLocalFile() &&
-                QFileInfo(url.toLocalFile()).suffix().compare("torrent", Qt::CaseInsensitive) == 0)
-                sources << "torrent:" + url.toLocalFile();
-            else
-                sources << url.toString(QUrl::FullyEncoded);
+    const auto uriList = event->mimeData()->data("text/uri-list");
+    const bool uriListOverBudget =
+        uriList.size() > ui::maxBatchInputBytes || uriList.count('\n') >= ui::maxBatchInputLines;
+    if (!uriList.isEmpty() || (event->mimeData()->hasUrls() && !event->mimeData()->urls().isEmpty())) {
+        // Check the original budget before removing URI-list comments or converting local files.
+        if (uriListOverBudget) {
+            text = QString::fromUtf8(uriList);
+            multipleItems = true; // Keep the complete rejected input visible in batch review.
+        } else {
+            QStringList sources;
+            const auto append = [&](const QString& source) {
+                const auto url = QUrl::fromEncoded(source.toUtf8(), QUrl::StrictMode);
+                if (url.isLocalFile() &&
+                    QFileInfo(url.toLocalFile()).suffix().compare("torrent", Qt::CaseInsensitive) == 0)
+                    sources << "torrent:" + url.toLocalFile();
+                else
+                    sources << source; // Classic ED2K pipes cannot round-trip through QUrl.
+            };
+            if (!uriList.isEmpty()) {
+                for (auto source : QString::fromUtf8(uriList).split('\n')) {
+                    source = source.trimmed();
+                    if (!source.isEmpty() && !source.startsWith('#'))
+                        append(source);
+                }
+            } else {
+                for (const auto& url : event->mimeData()->urls())
+                    append(url.toString(QUrl::FullyEncoded));
+            }
+            multipleItems = sources.size() > 1;
+            text = sources.join('\n');
         }
-        multipleItems = sources.size() > 1;
-        text = sources.join('\n');
     } else {
         text = event->mimeData()->text().trimmed();
+    }
+    // Some MIME producers already converted URI lists to QUrl. Recover only supplied ED2K
+    // text, never invent a source from an invalid/empty URL or duplicate ordinary URL items.
+    if (!uriListOverBudget && !uriList.isEmpty() &&
+        (event->mimeData()->hasFormat("text/plain") ||
+         event->mimeData()->hasFormat("text/plain;charset=utf-8"))) {
+        const auto original = event->mimeData()->text();
+        const auto extra = ui::parseBatchLinks(original, impl_->chinese);
+        if (extra.rejected) {
+            text = original;
+            multipleItems = true;
+        } else {
+            const auto existing = ui::parseBatchLinks(text, impl_->chinese);
+            for (const auto& source : extra.links)
+                if (source.startsWith("ed2k:") && !existing.links.contains(source)) {
+                    if (!text.isEmpty())
+                        text += '\n';
+                    text += source;
+                }
+        }
     }
     const auto parsed = ui::parseBatchLinks(text, impl_->chinese);
     if (multipleItems || parsed.rejected ||

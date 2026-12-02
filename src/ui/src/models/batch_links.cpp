@@ -22,8 +22,8 @@ QString normalizedDownloadSource(QString text) {
 BatchLinks parseBatchLinks(const QString& text, bool chinese) {
     const auto t = [chinese](const char* en, const char* zh) { return QString::fromUtf8(chinese ? zh : en); };
     BatchLinks result;
-    if (text.size() > 4 * 1024 * 1024 || text.toUtf8().size() > 4 * 1024 * 1024 ||
-        text.count('\n') >= 10000) {
+    if (text.size() > maxBatchInputBytes || text.toUtf8().size() > maxBatchInputBytes ||
+        text.count('\n') >= maxBatchInputLines) {
         result.rejected = true;
         result.issues << t("Input exceeds 4 MiB or 10000 lines.", "输入超过 4 MiB 或 10000 行。");
         return result;

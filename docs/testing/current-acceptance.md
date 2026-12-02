@@ -2,9 +2,26 @@
 
 This record qualifies a local validation candidate, not a formal release. Historical 0.2.0/0.3.0 packages keep their original evidence; they do not qualify newer code.
 
-Status on 2026-11-26: **in progress**. The FTPS repair passed local and all four hosted checks, but its fresh long-duration run failed during HTTP recovery-cache reset. The user subsequently prioritized ED2K implementation and deferred remaining long qualification. The IPC/soak failure remains unaccepted; formal browser integration and maintained site compatibility remain separate follow-up work.
+Status on 2026-12-02 (UTC): standalone workflow repairs at `02ba1cc`/`ddafb96` have focused Windows evidence (35 and 43 CTest cases respectively, plus native UI checks). The historical four-job native cohort below is `ab6b1f5`; it does not qualify subsequent native changes. The failed fresh long run remains unaccepted. Fingerprint-browser integration, online updates and formal release are deferred.
 
-## Hosted CI repair in progress
+The pre-MIME-repair standalone local cohort passed 397/398 in 1293.45 seconds, with unchanged hashes for 310 source inputs and four binaries. Its existing desktop recovery/restart case exited before readiness on the second startup. The unchanged original case then passed five consecutive runs; three isolated diagnostic runs also passed. The original exit cause remains unproven and the failed record is retained. Final MIME/queue-display changes have separate focused/native checks and require their matching-source full regression/hosted results; later passes do not explain this earlier failure.
+
+## Hosted native CI qualified cohort
+
+All four hosted jobs completed successfully for exact commit `ab6b1f5b9f6d2675d80df75d0dbb8bea7fb148af` on 2026-11-27. Cached job logs and frozen source SHA-256 values were checked against that commit before reconciling this record.
+
+| Environment | Native cases | Successful job |
+|---|---:|---|
+| Windows x64 | 374/374 | [Windows](https://github.com/junsierqi/maskpilot_download_manager/actions/runs/46010734311/job/140545259533) |
+| Linux x64 | 363/363 | [Linux](https://github.com/junsierqi/maskpilot_download_manager/actions/runs/46010734045/job/140545258959) |
+| macOS 15 arm64 | 354/354 plus six prerequisites | [ARM](https://github.com/junsierqi/maskpilot_download_manager/actions/runs/46010734539/job/140545261195) |
+| macOS 15 x86_64 | 354/354 plus six prerequisites | [Intel](https://github.com/junsierqi/maskpilot_download_manager/actions/runs/46010734539/job/140545260742) |
+
+This cohort includes the bounded ED2K peer/unified paths, readiness-token repairs and adaptive-tail fixture correction. It is automated native/core qualification, not public-network, physical macOS UI/deployment, formal release or renewed eight-hour acceptance. Subsequent native changes need their own matching jobs; [Actions](https://github.com/junsierqi/maskpilot_download_manager/actions) records per-commit outcomes.
+
+## Hosted CI repair history (resolved at ab6b1f5)
+
+The following failures and pending statements record each intermediate stage before the successful cohort above. They are retained evidence, not the current status.
 
 The `e84d09f` hosted builds compiled successfully on all four architectures. Linux passed; Windows failed its final-report failure fixture at the initial native handshake, and both macOS jobs failed the concurrent ED2K product case. These failures are not successful platform qualification.
 
@@ -26,7 +43,7 @@ Native ED2K is now integrated with standalone Qt/CLI tasks, schema 20 storage an
 
 Windows validation: the initial full run passed 370 of 376 cases in 461.49 seconds. Its six failures were stale historical-schema fixtures/expected-version assertions; their corrected inputs and original assertions all passed on rerun. The final build passed 46 focused checks in 29.53 seconds, including 31 native ED2K cases, both protocol/product fixtures, all six migration cases and affected request/UI paths. One added file-identity edit regression brings discovery to 377 cases. These are a full run plus focused final reruns, not a fresh 377-case single-cohort pass.
 
-This cohort uses Qt 6.11.3/MSVC 14.44 on Windows. Previous hosted/core qualification below does not qualify this new engine on other platforms. macOS CI now selects its bounded peer and unified-product fixtures; configuration alone is not a passing run. Kad, low-ID callbacks, uploading, required encryption, IPv6, web-source fallback, a complete >4-GiB ED2K transfer, public-network compatibility and long-duration acceptance remain unqualified or unsupported as documented. The prior failed long run is retained below, and no eight-hour pass is claimed.
+This initial development cohort used Qt 6.11.3/MSVC 14.44 on Windows. Later four-platform bounded native acceptance is recorded at `ab6b1f5` above; the earlier hosted/core records below do not qualify the new engine. Configuration alone is never a passing run. Kad, low-ID callbacks, uploading, required encryption, IPv6, web-source fallback, a complete >4-GiB ED2K transfer, public-network compatibility and long-duration acceptance remain unqualified or unsupported as documented. The prior failed long run is retained below, and no eight-hour pass is claimed.
 
 ## Latest repair cohort and retained long-run failure
 

@@ -2,7 +2,7 @@
 
 ## Current status
 
-Native builds and selected core/platform paths pass on macOS 15 arm64 and x86_64 at `40aadd9`: 320/320 native cases, 48/48 extension cases, and a six-case prerequisite gate per architecture. See the [actual CI snapshot](scenarios.md#hosted-ci-snapshot). Windows regression or Python simulations do not qualify macOS. Native visual behavior, clean deployment, optional media/browser compatibility, signing, formal release, and online updates remain separate.
+Native builds and selected core/platform paths pass on macOS 15 arm64 and x86_64 at `ab6b1f5`: 354/354 native cases and a six-case prerequisite gate per architecture. See the [qualified exact-commit cohort](current-acceptance.md#hosted-native-ci-qualified-cohort). Later native changes require matching runs. Windows regression or Python simulations do not qualify macOS. Native visual behavior, clean deployment, optional media/browser compatibility, signing, formal release and online updates remain separate.
 
 ## After pushing
 

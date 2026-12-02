@@ -130,6 +130,10 @@ void BatchDownloadDialog::edit() {
     AddDownloadDialog editor(chinese_, this);
     editor.setSpecification(row.spec);
     editor.setMediaInspector(inspector_);
+    DownloadQueue queue;
+    queue.id = state_->queueId;
+    queue.name = state_->queueName.toStdString();
+    editor.setQueues({queue}, state_->queueId, false);
     if (auto* paused = editor.findChild<QCheckBox*>("addPaused")) {
         paused->setChecked(true);
         paused->setEnabled(false);

@@ -4,6 +4,8 @@
 
 GitHub `macOS` builds all arm64/x86_64 targets and runs selected core/platform cases, extension units, and a six-case prerequisite gate. See [current-runtime acceptance](current-acceptance.md) for the latest verified counts; the snapshot below is historical. `macos_platform_product_path` exercises real keychain/no-replace/local-torrent/process-tree checks. Disposable keychains restore original search/default settings even on failure. `macos_ci_fixture` proves simulated script failure/recovery only. Native visual, clean deployment, optional media tools, and browser installation require separate acceptance; see [macOS](macos-acceptance.md).
 
+The recorded four-job native cohort is [`ab6b1f5`](current-acceptance.md#hosted-native-ci-qualified-cohort): Windows 374, Linux 363 and macOS 354 plus six prerequisites per architecture. The snapshot below is retained history; it does not qualify later native changes.
+
 ## Hosted CI snapshot
 
 Recorded on 2026-11-23. All four native jobs qualify the same code commit; each row links its actual successful run.

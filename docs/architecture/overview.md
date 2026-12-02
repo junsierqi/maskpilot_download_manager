@@ -12,7 +12,7 @@ This document describes the current source and CMake targets. See the [blueprint
 | `apps/media_guard/` | Restrict trusted media helpers to owned local input/output |
 | `src/domain/` | Pure C++ task, request, queue, proxy, media, live, and context models/validation |
 | `src/application/` | Use cases/ports, task coordination, queue/budget/context policy, site projects, and browser recovery |
-| `src/infrastructure/src/` | Concrete adapters in `network/`, `transfer/`, `torrent/`, `media/`, `site/`, `persistence/`, `filesystem/`, `security/`, `process/`, `bridge/`, and `scheduling/` |
+| `src/infrastructure/src/` | Concrete adapters in `network/`, `transfer/`, `torrent/`, `ed2k/`, `media/`, `site/`, `persistence/`, `filesystem/`, `security/`, `process/`, `bridge/`, and `scheduling/` |
 | `src/ui/src/` | Code-built Qt Widgets in `windows/`, `dialogs/`, `models/`, and `style/` |
 | `browser_extension/` | TypeScript extension, browser manifests, build scripts, and Node tests; generated folders are ignored |
 | `database/migrations/` | Ordered SQL migrations, upgrade backups, and future-schema rejection |
@@ -38,6 +38,8 @@ Domain/application source does not depend on QWidget, curl, SQLite, or OS creden
 4. Content is staged in owned files/directories, checked for resource identity/integrity, optionally scanned, and published without replacement. Pause, cancellation, errors, late callbacks, and restart are reconciled by the state machine rather than forced into success.
 
 Site projects reuse the download coordinator and an atomic manifest for preview, children, and immutable revisions; there is no separate network engine. Committed summaries and changed immutable details are published under one view lock, preventing a completed detail from preceding its committed summary. Browser recovery uses bounded original-task sessions to refresh links/login without expanding context authority. See the [browser interface](../protocols/browser.md) and [task list contract](../protocols/task-list.md).
+
+Standalone source extraction lives in `src/ui/src/models/batch_links.*`; the private `BatchDownloadDialog` reuses `AddDownloadDialog` and sequential `DownloadService::add` futures. MainWindow owns the transient draft, stable request IDs and acknowledged rows across dialog reopening. Accepted draft credentials are released after durable receipt; no additional engine, credential store or persisted batch is introduced. Clipboard/drop share this bounded input path. URL updates use the coordinator's request wrapper, validate a copy, persist before committing live state, and return an explicit future; the UI never infers durability from a changed snapshot alone.
 
 ## Platform and validation boundaries
 
