@@ -182,9 +182,15 @@ struct DashFeed {
         for (int tick = 0; tick < 200 && !process.canReadLine(); ++tick)
             process.waitForReadyRead(100);
         url = QUrl(QJsonDocument::fromJson(process.readLine()).object()["url"].toString());
-        if (!url.isValid() || url.isEmpty())
-            throw std::runtime_error("No owned native DASH endpoint: " +
-                                     process.readAllStandardError().toStdString());
+        if (!url.isValid() || url.isEmpty()) {
+            const auto diagnostic = process.readAllStandardError().toStdString();
+            process.closeWriteChannel();
+            if (!process.waitForFinished(3000)) {
+                process.kill();
+                process.waitForFinished(3000);
+            }
+            throw std::runtime_error("No owned native DASH endpoint: " + diagnostic);
+        }
     }
     ~DashFeed() {
         process.closeWriteChannel();

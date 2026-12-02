@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import socket
+import socketserver
 import sqlite3
 import struct
 import subprocess
@@ -18,6 +19,7 @@ import tempfile
 import threading
 import time
 import uuid
+from unittest.mock import patch
 from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
 
@@ -70,6 +72,12 @@ def name(pattern, identity, at=0, number=1):
 class Origin(http.server.ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 64
+
+    def server_bind(self):
+        # This owned numeric-loopback origin needs no reverse DNS. HTTPServer's
+        # default getfqdn() can block on the runner's unrelated resolver state.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
 
     def __init__(self, files):
         self.files = {'/media/' + key: value for key, value in files.items()}
@@ -382,12 +390,24 @@ def main():
     parser.add_argument('--scanner', type=Path)
     parser.add_argument('--serve', action='store_true')
     options = parser.parse_args()
+    # Exercise a real bound server with DNS unavailable, including native --serve.
+    with patch('socket.getfqdn', side_effect=AssertionError('Loopback fixture attempted DNS')):
+        probe = Origin({})
+        try:
+            with socket.create_connection(probe.server_address, timeout=3) as connection:
+                connection.sendall(b'GET /stats HTTP/1.0\r\nHost: fixture\r\n\r\n')
+                assert b'200 OK' in connection.recv(4096)
+        finally:
+            probe.close()
     if options.serve:
         with tempfile.TemporaryDirectory(prefix='maskpilot-dash-native-') as temporary:
+            print('Owned DASH startup: generating media', file=sys.stderr, flush=True)
             original, files = generate(options.muxer, Path(temporary).resolve() / 'assets')
+            print('Owned DASH startup: binding loopback', file=sys.stderr, flush=True)
             origin = Origin(files)
             origin.manifest = Manifest(original, origin.files, 'media/', 'constant')
             try:
+                print('Owned DASH startup: ready', file=sys.stderr, flush=True)
                 print(json.dumps({'url': origin.url('stream.mpd')}), flush=True)
                 sys.stdin.buffer.read()
             finally:
