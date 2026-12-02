@@ -7,6 +7,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import select
 import socket
 import socketserver
 import sqlite3
@@ -135,14 +136,15 @@ class Handler(socketserver.BaseRequestHandler):
             if mode=='refused':
                 s.sendall(wire(20,b''.join(amf(v) for v in ['onStatus',0,None,{'level':'error','code':'NetStream.Play.StreamNotFound'}]),1));return
             s.sendall(wire(20,b''.join(amf(v) for v in ['onStatus',0,None,{'level':'status','code':'NetStream.Play.Start'}]),1))
-            def controls():
-                try:
-                    while True:
-                        k,_,b=receive(s)
-                        if k==3:server.acks+=1
-                        if k==4 and b[:2]==b'\0\7':server.pongs+=1
-                except (OSError,EOFError):pass
-            threading.Thread(target=controls,daemon=True).start()
+            def control():
+                k,_,b=receive(s)
+                if k==3:server.acks+=1
+                if k==4 and b[:2]==b'\0\7':server.pongs+=1
+            def drain():
+                # One thread owns each SSL socket; never concurrently read and
+                # write its TLS state. Plain TCP follows the identical lifecycle.
+                while (isinstance(s,ssl.SSLSocket) and s.pending()) or select.select([s],[],[],0)[0]:
+                    control()
             s.sendall(wire(5,struct.pack('>I',512),channel=2))
             s.sendall(wire(4,b'\0\6'+struct.pack('>I',123),channel=2))
             if mode=='bad-chunk':s.sendall(wire(1,struct.pack('>I',0),channel=2));return
@@ -160,11 +162,16 @@ class Handler(socketserver.BaseRequestHandler):
                 packet=wire(kind,body,1,timestamp,chunk,6 if kind==9 else 5)
                 # Independent partial network writes exercise exact IO without redefining message units.
                 for pos in range(0,len(packet),71):s.sendall(packet[pos:pos+71])
+                drain()
                 if i>8:server.started.set()
                 if mode=='held' and i>12:server.hold.wait(10)
                 if mode=='slow':time.sleep(.025)
             s.sendall(wire(20,b''.join(amf(v) for v in ['onStatus',0,None,{'level':'status','code':'NetStream.Play.Stop'}]),1,chunk=chunk))
-            time.sleep(.03)
+            # Keep the receive direction alive until the client has consumed
+            # Stop and closed. A timer-based close can reset buffered media
+            # while a throttled reader is still acknowledging it (notably TCP
+            # on Linux). Retain the existing bounded socket IO budget.
+            while True:control()
         except (OSError,EOFError):pass
         except Exception as e:server.errors.append(repr(e))
 
@@ -197,6 +204,12 @@ def exercise(cli,muxer,scanner):
                 elif not success:assert not out.exists(),label
                 return out,data,r
             call('plain');call('extended',mode='extended');call('audio-only',mode='audio-only',expected_tracks={'audio'});call('size-boundary',mode='large',options=['--live-max-bytes','1048576']);assert source.acks>0 and source.pongs>0
+            # The source must retain its control direction while a real slow
+            # consumer drains buffered audio and sends acknowledgments.
+            data=root/'audio-drain/data';seed(cli,data,0)
+            with contextlib.closing(sqlite3.connect(data/'tasks.db')) as db:
+                db.execute('UPDATE download_queues SET download_limit=16384');db.commit()
+            call('audio-drain',mode='audio-only',expected_tracks={'audio'})
             print('PASS real native RTMP AVC/AAC FLV decode, partial IO, extended timestamp, ack and ping',flush=True)
             env=os.environ.copy();env['MASKPILOT_STREAM_CA_BUNDLE']=str(ca)
             call('tls',url=secure.url(),env=env)

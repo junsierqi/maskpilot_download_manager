@@ -5,8 +5,21 @@ cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 test "$(uname -s)" = Darwin
 architecture=$(uname -m)
 case "$architecture" in arm64|x86_64) ;; *) exit 1 ;; esac
+qualify_media_tool() {
+  local tool_path=$1 pcm_format
+  test -x "${tool_path%/*}/ffprobe"
+  # Configure component IDs differ from CLI format names for raw PCM. Probe
+  # actual encode/mux/demux/decode even after a cache hit or explicit override.
+  for pcm_format in alaw mulaw; do
+    "$tool_path" -v error -xerror -nostdin -f lavfi -i sine=frequency=440:sample_rate=8000 \
+      -t 0.1 -c:a "pcm_$pcm_format" -f "$pcm_format" pipe:1 |
+      "$tool_path" -v error -xerror -nostdin -err_detect explode -f "$pcm_format" \
+        -sample_rate 8000 -ch_layout mono -i pipe:0 -f null -
+  done
+}
 if [ -n "${MASKPILOT_TEST_MEDIA_MUXER:-}" ]; then
   test -x "$MASKPILOT_TEST_MEDIA_MUXER"
+  qualify_media_tool "$MASKPILOT_TEST_MEDIA_MUXER"
   printf '%s\n' "$MASKPILOT_TEST_MEDIA_MUXER"
   exit 0
 fi
@@ -35,8 +48,8 @@ if [ ! -x "$prefix/bin/ffmpeg" ] || [ ! -x "$prefix/bin/ffprobe" ]; then
       --disable-doc --disable-debug --disable-ffplay --disable-asm \
       --enable-ffmpeg --enable-ffprobe --enable-pthreads --enable-indev=lavfi \
       --enable-protocol=file,pipe \
-      --enable-demuxer=hls,mov,h264,aac,mpegts,flv,alaw,mulaw \
-      --enable-muxer=dash,hls,mov,mp4,mpegts,flv,null,adts,h264,alaw,mulaw \
+      --enable-demuxer=hls,mov,h264,aac,mpegts,flv,pcm_alaw,pcm_mulaw \
+      --enable-muxer=dash,hls,mov,mp4,mpegts,flv,null,adts,h264,pcm_alaw,pcm_mulaw \
       --enable-parser=h264,aac \
       --enable-decoder=h264,aac,pcm_s16le,pcm_alaw,pcm_mulaw,rawvideo \
       --enable-encoder=aac,pcm_s16le,pcm_alaw,pcm_mulaw,rawvideo,wrapped_avframe \
@@ -48,5 +61,6 @@ if [ ! -x "$prefix/bin/ffmpeg" ] || [ ! -x "$prefix/bin/ffprobe" ]; then
 fi
 test -x "$prefix/bin/ffmpeg" && test -x "$prefix/bin/ffprobe"
 test "$(lipo -archs "$prefix/bin/ffmpeg")" = "$architecture"
+qualify_media_tool "$prefix/bin/ffmpeg"
 "$prefix/bin/ffmpeg" -version > out/qa/test-media-macos-version.txt
 printf '%s\n' "$prefix/bin/ffmpeg"
