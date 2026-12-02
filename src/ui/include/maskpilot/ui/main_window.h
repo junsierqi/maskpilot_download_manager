@@ -4,6 +4,7 @@
 #include <functional>
 #include <maskpilot/application/download_service.h>
 #include <maskpilot/application/ftp_directory.h>
+#include <maskpilot/application/metalink.h>
 #include <memory>
 
 namespace maskpilot {
@@ -21,6 +22,7 @@ class MainWindow final : public QMainWindow {
     void requestQuit();
     void setMediaInspector(MediaInspectionFunction);
     void setFtpDirectoryInspector(FtpDirectoryInspectionFunction);
+    void setMetalinkInspector(MetalinkInspectionFunction);
     void setSiteProjectService(SiteProjectService&,
                                std::function<void(const std::filesystem::path&)> opener = {});
     void setSiteProjectUnavailable();

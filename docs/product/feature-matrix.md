@@ -67,3 +67,7 @@ Fingerprint-browser integration is deferred by the maintainer. Existing browser 
 | 5 | Expand recording/site compatibility selectively | DASH live, RTMP/RTSP and unsupported HLS variants remain unsupported; select bounded lawful fixtures and failure contracts before implementation. Maintain explicit tested site/tool combinations rather than promising universal extraction. |
 
 Architecture, migrations and output protection evolve through focused verified commits on `master`. Keep existing engines independent and use the shared task coordinator; feature additions cannot substitute for repairing or qualifying existing paths.
+
+## Metalink and verified HTTP mirrors
+
+Standalone desktop/CLI tasks support bounded Metalink v4/v3 import and manual ordered HTTP(S) alternatives. Files require SHA-256; optional exact sizes are checked before scan/publication. Existing paused batch receipts, queues, persistence, selected proxies and native controls remain authoritative. Browser/context/project mirrors, publisher signatures, HTTP header discovery and simultaneous multi-source range assembly remain outside scope. See [support bounds](support-matrix.md#metalink-and-mirror-scope).

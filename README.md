@@ -392,3 +392,17 @@ Use C++20, four spaces, `.clang-format` (LLVM/110 columns), `PascalCase` types, 
 ## Local context protocol (development code)
 
 Current code has v1 standalone and v2 context interfaces for trusted local browser brokers. Admin authority configures directories/routes/short-lived source grants; ordinary clients get one context session without authority fallback. See [protocol](docs/protocols/browser.md). Profile/credential controls create/edit/revoke/reactivate profiles and retry cleanup. Filters limit list/new-task ownership; accepted tasks retain routes. Rebind applies only to inactive unfinished tasks. Profile creation supports HTTP/HTTPS/magnets; independent media stays standalone. Revocation stops work before vault cleanup; failures retain disabled state/retry requirements. Actual browser-side issuance needs separate browser-project acceptance.
+
+## Metalink and verified mirrors
+
+Tools > Metalink downloads reads local `.meta4`/`.metalink` files or an explicit HTTP(S) manifest. Review the resulting paths in the existing batch dialog before adding paused tasks. Each file requires a declared SHA-256; optional exact sizes are enforced. Manifest request login is never copied to file mirrors.
+
+The new download dialog's Mirrors tab accepts up to 16 alternative HTTP(S) GET URLs and an optional exact byte count. These tasks require SHA-256 and anonymous sources. Sources are attempted in order, with separate resume caches; complete files pass hash, size and configured scanning before publication. Disk/scanner failures, pause, cancellation and budget exhaustion do not switch sources. HTTPS primaries cannot downgrade to HTTP.
+
+```powershell
+maskpilot_cli source.meta4 D:/Downloads/files D:/Downloads/state --inspect-metalink
+maskpilot_cli source.meta4 D:/Downloads/files D:/Downloads/state --metalink --paused
+maskpilot_cli https://primary.example/file.bin D:/Downloads/file.bin D:/Downloads/state --sha256 DIGEST --mirror https://mirror.example/file.bin --expected-bytes 1048576
+```
+
+Preview downloads only bounded metadata, not file payloads. Supported XML is UTF-8 Metalink v4 and legacy v3, up to 4 MiB/1000 files, with safe relative paths. HTTPS sources are preferred exclusively when present. HTTP response-header discovery, signatures, FTP/P2P mirrors, recursive metadata and cross-mirror striped ranges are outside this implementation. A digest verifies declared file identity; it does not authenticate the publisher.

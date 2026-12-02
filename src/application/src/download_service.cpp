@@ -24,7 +24,7 @@ bool sameCallerConstraints(const DownloadSpec& a, const DownloadSpec& b) {
         std::equal(
             a.expectedSha256.begin(), a.expectedSha256.end(), b.expectedSha256.begin(),
             [&](unsigned char first, unsigned char second) { return lowerHex(first) == lowerHex(second); });
-    if (!sameHash || a.httpRequest != b.httpRequest || a.sftp != b.sftp ||
+    if (!sameHash || a.httpRequest != b.httpRequest || a.sftp != b.sftp || a.mirrors != b.mirrors ||
         a.maxStoredBytes != b.maxStoredBytes || a.sameOriginRedirectOnly != b.sameOriginRedirectOnly ||
         a.proxyAuthenticationRequired != b.proxyAuthenticationRequired)
         return false;
@@ -290,6 +290,9 @@ struct DownloadService::Impl {
                 throw std::invalid_argument("Create a new task when changing an ED2K file identity.");
         }
         spec.destination = old.spec.destination;
+        if (hasMirrors(spec.mirrors) &&
+            (old.ownerId != "standalone" || !old.projectId.empty() || !old.originGrantId.empty()))
+            throw std::invalid_argument("Mirror sources require an ordinary standalone file task.");
         spec.proxyAuthenticationRequired =
             spec.proxyAuthenticationRequired || !spec.proxyUsername.empty() || !spec.proxyPassword.empty();
         if (const auto validationError = validateSpec(spec); !validationError.empty())
@@ -1143,7 +1146,7 @@ std::future<std::string> DownloadService::addProjectChild(DownloadSpec spec, std
         if (!isOpaqueId(projectId) || projectRevision < 1 || projectRevision > 1000000 ||
             !isOpaqueId(requestId) || sourceKind(spec) != TransferKind::Http || spec.maxStoredBytes <= 0 ||
             !spec.sameOriginRedirectOnly || spec.httpRequest.method != HttpMethod::Get ||
-            requiresOriginAuthentication(spec))
+            requiresOriginAuthentication(spec) || hasMirrors(spec.mirrors))
             throw std::invalid_argument("Invalid public project child request.");
         spec.startPaused = true;
         Task task;
@@ -1431,6 +1434,9 @@ std::future<void> DownloadService::updateUrl(const std::string& id, std::string 
                 throw std::invalid_argument("Create a new task when changing an ED2K file identity.");
         }
         auto spec = it->second.spec;
+        if (hasMirrors(spec.mirrors) && spec.url != url)
+            throw std::invalid_argument(
+                "Edit mirror URLs and verified file identity together in request settings.");
         spec.url = url;
         spec.httpRequest.body.clear();
         spec.httpRequest.bodyProvided = false;

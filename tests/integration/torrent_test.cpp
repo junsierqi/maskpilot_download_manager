@@ -2015,7 +2015,8 @@ TEST(TorrentManagement, Schema21BackupPreservesOriginalMetainfoAndStrictPolicyRo
                      "ALTER TABLE tasks DROP COLUMN bt_tracker_refresh_minutes;"
                      "ALTER TABLE tasks DROP COLUMN bt_seed_ratio_permille;"
                      "ALTER TABLE tasks DROP COLUMN bt_seed_seconds;"
-                     "ALTER TABLE tasks DROP COLUMN bt_seed_milliseconds; PRAGMA user_version=21;";
+                     "ALTER TABLE tasks DROP COLUMN bt_seed_milliseconds; ALTER TABLE tasks DROP COLUMN "
+                     "mirror_options; PRAGMA user_version=21;";
     ASSERT_EQ(sqlite3_exec(raw, sql, nullptr, nullptr, nullptr), SQLITE_OK);
     ASSERT_EQ(sqlite3_close(raw), SQLITE_OK);
     {

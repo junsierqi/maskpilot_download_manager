@@ -251,6 +251,10 @@ std::string resolveUrl(const std::string& base, const std::string& location) {
     curl_url_cleanup(url);
     return result;
 }
+class RemoteResponseError final : public std::runtime_error {
+  public:
+    using std::runtime_error::runtime_error;
+};
 struct Probe {
     std::int64_t total = -1;
     bool ranges = false;
@@ -296,11 +300,11 @@ Probe probeOnce(const DownloadSpec& spec, TransferControl& control, Headers& hea
     if (effective)
         result.effectiveUrl = effective;
     if (headers.conflict || (!headers.complete && code == CURLE_OK))
-        throw std::runtime_error("Invalid server response headers.");
+        throw RemoteResponseError("Invalid server response headers.");
     if (headers.status == 206) {
         auto r = parseRange(headers.get("content-range"));
         if (r.begin != 0 || r.end != 0 || r.total < 1)
-            throw std::runtime_error("Server returned an invalid probe range.");
+            throw RemoteResponseError("Server returned an invalid probe range.");
         result.total = r.total;
         result.ranges = true;
     } else if (headers.status == 200)
@@ -310,7 +314,7 @@ Probe probeOnce(const DownloadSpec& spec, TransferControl& control, Headers& hea
         result.ranges = true;
     }
     if (!headers.get("content-encoding").empty() && headers.get("content-encoding") != "identity")
-        throw std::runtime_error("Server ignored the requested byte encoding.");
+        throw RemoteResponseError("Server ignored the requested byte encoding.");
     return result;
 }
 Probe probe(const DownloadSpec& initial, TransferControl& control, bool exactOriginGrant) {
@@ -407,7 +411,7 @@ struct Sink {
     FILE* file = nullptr;
     std::filesystem::path part, offsetPath;
     std::int64_t begin = 0, end = -1, written = 0, total = -1, partOffset = 0, maxStoredBytes = 0;
-    bool storedLimitExceeded = false;
+    bool storedLimitExceeded = false, localFailure = false;
     bool post = false, ranged = false, validated = false, finished = false;
     std::string expectedEtag, error;
     Clock::time_point checkpointAt = Clock::now();
@@ -496,6 +500,7 @@ struct Sink {
             auto saved = fwrite(data, 1, length, sink.file);
             sink.written += static_cast<std::int64_t>(saved);
             if (saved != length) {
+                sink.localFailure = true;
                 sink.error = "Unable to write file. Check disk space and permissions.";
                 return 0;
             }
@@ -503,6 +508,7 @@ struct Sink {
                 sink.checkpoint();
             return length;
         } catch (const std::exception&) {
+            sink.localFailure = true;
             sink.error = "Unable to commit downloaded data. Check disk space.";
             return 0;
         }
@@ -529,10 +535,12 @@ class CurlTransfer final : public ITransferTransport {
             callback(event);
         };
         event.phase = TaskState::Probing;
-        auto report = [&](TransferOutcome result, std::string error = {}, bool retry = false) {
+        auto report = [&](TransferOutcome result, std::string error = {}, bool retry = false,
+                          bool alternativeSourceAllowed = false) {
             event.outcome = result;
             event.error = std::move(error);
             event.retryable = retry && !post;
+            event.alternativeSourceAllowed = alternativeSourceAllowed && !post;
             deliver();
         };
         deliver();
@@ -578,6 +586,10 @@ class CurlTransfer final : public ITransferTransport {
                 remote.effectiveUrl = remote.effectiveSpec.url;
             } else
                 remote = probe(spec, control, requiresOriginAuthentication(spec));
+        } catch (const RemoteResponseError& e) {
+            if (!stopped())
+                report(TransferOutcome::Attention, e.what(), false, true);
+            return;
         } catch (const std::exception& e) {
             if (!stopped())
                 report(TransferOutcome::Attention, e.what());
@@ -590,14 +602,14 @@ class CurlTransfer final : public ITransferTransport {
         if (remote.status == 0 && remote.code != CURLE_OK) {
             report(TransferOutcome::Failed,
                    "Network request failed: " + std::string(curl_easy_strerror(remote.code)) + ".",
-                   retryCode(remote.code));
+                   retryCode(remote.code), true);
             return;
         }
         if (remote.status != 200 && remote.status != 206 && !(remote.status == 416 && remote.total == 0)) {
             report(remote.status == 401 || remote.status == 403 ? TransferOutcome::Attention
-                                                              : TransferOutcome::Failed,
-                 "Server rejected download (HTTP " + std::to_string(remote.status) + ").",
-                 retryStatus(remote.status) || retryCode(remote.code));
+                                                                : TransferOutcome::Failed,
+                   "Server rejected download (HTTP " + std::to_string(remote.status) + ").",
+                   retryStatus(remote.status) || retryCode(remote.code), true);
             return;
         }
         auto observation = remote.effectiveSpec;
@@ -610,6 +622,12 @@ class CurlTransfer final : public ITransferTransport {
         if (!post)
             event.responseUrl = remote.effectiveUrl;
         contentType.seed(remote.status, remote.contentType, remote.contentTypeInvalid);
+        if (task.spec.mirrors.expectedBytes >= 0 && remote.total >= 0 &&
+            task.spec.mirrors.expectedBytes != remote.total) {
+            report(TransferOutcome::Attention, "Mirror source length differs from the declared file size.",
+                   false, true);
+            return;
+        }
         if (task.spec.maxStoredBytes > 0 && remote.total > task.spec.maxStoredBytes) {
             report(TransferOutcome::Attention, "Resource exceeds this task's stored-byte limit.");
             return;
@@ -634,7 +652,7 @@ class CurlTransfer final : public ITransferTransport {
         long postStatus = 0;
         std::string postLocation;
         bool postRedirectReady = false;
-        bool integrityFailure = false, retryable = false;
+        bool integrityFailure = false, retryable = false, alternativeSourceAllowed = false;
         try {
             std::filesystem::create_directories(work);
             const auto checkResetStop = [&] {
@@ -900,6 +918,7 @@ class CurlTransfer final : public ITransferTransport {
                     if (!control.pause && !control.cancel && failure.empty()) {
                         const bool valid = sink->validate();
                         if (!sink->error.empty()) {
+                            alternativeSourceAllowed = !sink->localFailure;
                             failure = sink->error;
                             integrityFailure = sink->storedLimitExceeded ||
                                                (sink->ranged &&
@@ -910,9 +929,11 @@ class CurlTransfer final : public ITransferTransport {
                             event.retryAfter = static_cast<int>(
                                 std::clamp<std::int64_t>(number(sink->headers.get("retry-after")), 0, 3600));
                         } else if (result != CURLE_OK) {
+                            alternativeSourceAllowed = true;
                             failure = "Connection interrupted (" + std::to_string(result) + ").";
                             retryable = retryCode(result);
                         } else if (!valid || (sink->end >= 0 && sink->written != sink->end - sink->begin)) {
+                            alternativeSourceAllowed = true;
                             failure = "Response ended before the requested bytes were received.";
                             retryable = true;
                         }
@@ -994,6 +1015,7 @@ class CurlTransfer final : public ITransferTransport {
             failure = exception.what();
             integrityFailure = true; // Recovery/commit failure preserves owned parts for retry.
             retryable = false;
+            alternativeSourceAllowed = false;
         }
         if (stopped())
             return;
@@ -1024,7 +1046,8 @@ class CurlTransfer final : public ITransferTransport {
         if (!failure.empty()) {
             if (post)
                 failure += " POST may have reached the server; confirm a new submission before retrying.";
-            report(integrityFailure ? TransferOutcome::Attention : TransferOutcome::Failed, failure, retryable);
+            report(integrityFailure ? TransferOutcome::Attention : TransferOutcome::Failed, failure,
+                   retryable, alternativeSourceAllowed);
             return;
         }
         if (task.spec.maxStoredBytes > 0 && event.downloaded > task.spec.maxStoredBytes) {
@@ -1076,6 +1099,12 @@ class CurlTransfer final : public ITransferTransport {
             fclose(output);
             output = nullptr;
             const auto finalSize = std::filesystem::file_size(stage);
+            if (task.spec.mirrors.expectedBytes >= 0 &&
+                finalSize != static_cast<std::uint64_t>(task.spec.mirrors.expectedBytes)) {
+                report(TransferOutcome::Attention, "Mirror output differs from the declared file size.",
+                       false, true);
+                return;
+            }
             if (task.spec.maxStoredBytes > 0 &&
                 finalSize > static_cast<std::uint64_t>(task.spec.maxStoredBytes))
                 throw std::runtime_error("Assembled resource exceeds this task's stored-byte limit.");
@@ -1087,7 +1116,7 @@ class CurlTransfer final : public ITransferTransport {
                                [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
                 if (sha256File(stage, &control) != expected) {
                     report(TransferOutcome::Attention,
-                         "SHA-256 verification failed. The file was not published.");
+                           "SHA-256 verification failed. The file was not published.", false, true);
                     return;
                 }
             }

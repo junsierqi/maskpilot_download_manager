@@ -1,6 +1,7 @@
 #include "../dialogs/async_ui.h"
 #include "../dialogs/batch_download_dialog.h"
 #include "../dialogs/ftp_directory_dialog.h"
+#include "../dialogs/metalink_dialog.h"
 #include "../models/batch_links.h"
 #include "main_window_p.h"
 #include <QResizeEvent>
@@ -558,23 +559,27 @@ MainWindow::MainWindow(DownloadService& service, QWidget* parent)
             auto files = discovery.takeFiles();
             if (files.empty())
                 return;
-            p.pendingBatch = std::make_shared<ui::BatchDownloadState>();
-            p.pendingBatch->queueId = p.selectedQueueId();
-            const auto queue = std::find_if(p.knownQueues.begin(), p.knownQueues.end(),
-                                            [&](const auto& q) { return q.id == p.pendingBatch->queueId; });
-            p.pendingBatch->queueName =
-                queue == p.knownQueues.end() ? p.t("Default", "默认队列") : qs(queue->name);
-            for (auto& file : files) {
-                ui::BatchDownloadRow row;
-                row.source = qs(file.url);
-                row.destination = pathString(file.destination);
-                row.spec = std::move(file);
-                p.pendingBatch->rows.push_back(std::move(row));
-            }
-            p.batch();
+            p.reviewFiles(std::move(files));
         });
     p.ftpDirectoryAction->setObjectName("ftpDirectoryAction");
     p.ftpDirectoryAction->setEnabled(false);
+    p.metalinkAction = tools->addAction(p.t("Metalink downloads…", "Metalink 下载…"), this, [this, &p] {
+        cancelCompletionCountdown();
+        if (p.pendingBatch && (!p.pendingBatch->rows.empty() || !p.pendingBatch->input.isEmpty())) {
+            QMessageBox::information(this, p.t("Batch already open", "已有批次"),
+                                     p.t("Finish or discard the existing batch before reading a manifest.",
+                                         "请先完成或丢弃现有批次，再读取清单。"));
+            return;
+        }
+        MetalinkInspectionRequest request;
+        request.defaults = defaultSpec("https://");
+        request.directory = request.defaults.destination.parent_path();
+        ui::MetalinkDialog dialog(request, p.metalinkInspector, p.chinese, this);
+        if (dialog.exec() == QDialog::Accepted)
+            p.reviewFiles(dialog.takeFiles());
+    });
+    p.metalinkAction->setObjectName("metalinkAction");
+    p.metalinkAction->setEnabled(false);
     tools->addAction(queues);
     tools->addAction(contexts);
     tools->addSeparator();
@@ -972,6 +977,33 @@ void MainWindow::setSiteProjectUnavailable() {
 void MainWindow::setFtpDirectoryInspector(FtpDirectoryInspectionFunction inspector) {
     impl_->ftpDirectoryInspector = std::move(inspector);
     impl_->ftpDirectoryAction->setEnabled(static_cast<bool>(impl_->ftpDirectoryInspector));
+}
+void MainWindow::setMetalinkInspector(MetalinkInspectionFunction inspector) {
+    impl_->metalinkInspector = std::move(inspector);
+    impl_->metalinkAction->setEnabled(static_cast<bool>(impl_->metalinkInspector));
+}
+void MainWindow::Impl::reviewFiles(std::vector<DownloadSpec> files) {
+    if (files.empty())
+        return;
+    if (pendingBatch && (!pendingBatch->rows.empty() || !pendingBatch->input.isEmpty())) {
+        QMessageBox::information(
+            window, t("Batch already open", "已有批次"),
+            t("Finish or discard the existing batch first.", "请先完成或丢弃现有批次。"));
+        return;
+    }
+    pendingBatch = std::make_shared<ui::BatchDownloadState>();
+    pendingBatch->queueId = selectedQueueId();
+    const auto queue = std::find_if(knownQueues.begin(), knownQueues.end(),
+                                    [&](const auto& value) { return value.id == pendingBatch->queueId; });
+    pendingBatch->queueName = queue == knownQueues.end() ? t("Default", "默认队列") : qs(queue->name);
+    for (auto& file : files) {
+        ui::BatchDownloadRow row;
+        row.source = qs(file.url);
+        row.destination = pathString(file.destination);
+        row.spec = std::move(file);
+        pendingBatch->rows.push_back(std::move(row));
+    }
+    batch();
 }
 void MainWindow::newDownload(QString url) {
     if (url.isEmpty()) {

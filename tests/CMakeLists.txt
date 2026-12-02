@@ -3,6 +3,7 @@ target_sources(maskpilot_tests PRIVATE unit/ed2k_test.cpp unit/ed2k_ui_test.cpp)
 target_sources(maskpilot_tests PRIVATE unit/batch_links_test.cpp unit/batch_download_ui_test.cpp)
 target_sources(maskpilot_tests PRIVATE unit/ftp_directory_test.cpp integration/ftp_directory_test.cpp
     unit/ftp_directory_ui_test.cpp)
+target_sources(maskpilot_tests PRIVATE unit/mirrors_test.cpp unit/metalink_ui_test.cpp integration/mirrors_store_test.cpp)
 target_sources(maskpilot_tests PRIVATE integration/ed2k_test.cpp)
 target_sources(maskpilot_tests PRIVATE unit/kad_test.cpp)
 target_sources(maskpilot_tests PRIVATE unit/torrent_management_test.cpp unit/torrent_management_ui_test.cpp)
@@ -62,6 +63,10 @@ target_link_libraries(maskpilot_tests PRIVATE maskpilot_application maskpilot_in
 include(GoogleTest)
 gtest_discover_tests(maskpilot_tests DISCOVERY_MODE PRE_TEST WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
+add_test(NAME metalink_product_path COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_CURRENT_SOURCE_DIR}/integration/metalink_test.py --cli $<TARGET_FILE:maskpilot_cli>
+  --scanner $<TARGET_FILE:maskpilot_scan_probe>)
+set_tests_properties(metalink_product_path PROPERTIES TIMEOUT 180)
 add_test(NAME ed2k_peer_product_path COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_CURRENT_SOURCE_DIR}/integration/ed2k_peer_test.py --probe $<TARGET_FILE:maskpilot_ed2k_probe>)
 set_tests_properties(ed2k_peer_product_path PROPERTIES TIMEOUT 180)

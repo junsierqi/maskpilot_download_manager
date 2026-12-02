@@ -1,3 +1,4 @@
+#include "metalink_commands.h"
 #include "site_commands.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -50,12 +51,20 @@ std::string credentialFromEnvironment(const std::string& name) {
     return secret;
 #endif
 }
-bool readOptions(maskpilot::DownloadSpec& spec, int argc, char** argv, int start) {
+bool readOptions(maskpilot::DownloadSpec& spec, int argc, char** argv, int start,
+                 bool allowMetalink = false) {
     bool inspection = false;
     std::vector<std::string> privateEnvironmentInputs;
     for (int n = start; n < argc; ++n) {
         const std::string option = argv[n];
-        if (option == "--live-hls" || option == "--live-flv") {
+        if (option == "--metalink" || option == "--inspect-metalink") {
+            if (!allowMetalink)
+                throw std::invalid_argument(
+                    "Metalink commands create a new batch; they cannot resume a task.");
+            // Explicit batch command is dispatched after ordinary request options are collected.
+        } else if (option == "--paused")
+            spec.startPaused = true;
+        else if (option == "--live-hls" || option == "--live-flv") {
             spec.kind = maskpilot::TransferKind::Live;
             spec.live.format =
                 option == "--live-hls" ? maskpilot::LiveFormat::HlsTs : maskpilot::LiveFormat::Flv;
@@ -250,7 +259,11 @@ bool readOptions(maskpilot::DownloadSpec& spec, int argc, char** argv, int start
                 if (count < 1 || count > 8)
                     throw std::invalid_argument("Connections must be between 1 and 8.");
                 spec.connections = static_cast<int>(count);
-            } else if (option == "--sha256")
+            } else if (option == "--mirror")
+                spec.mirrors.urls.push_back(value);
+            else if (option == "--expected-bytes")
+                spec.mirrors.expectedBytes = integerValue(value);
+            else if (option == "--sha256")
                 spec.expectedSha256 = value;
             else if (option == "--proxy")
                 spec.proxy = value;
@@ -411,6 +424,8 @@ int runClient(int argc, char** argv) {
                      "Non-live transfer verification pauses unfinished tasks after 180 seconds.\n"
                      "Live recordings use their configured duration and size limits, then finalize.\n";
         std::cout << "HTTP: --max-stored-bytes N (0 unlimited) --same-origin-redirects\n";
+        std::cout << "Mirrors: --mirror HTTP_URL (repeat) --sha256 HEX [--expected-bytes N]\n"
+                     "Metalink: FILE_OR_URL ROOT DATA --inspect-metalink|--metalink [--paused]\n";
         std::cout
             << "SFTP options: --sftp-host-key SHA256:BASE64 --sftp-user-env NAME\n"
                "  --sftp-password-env NAME or --sftp-private-key FILE [--sftp-key-passphrase-env NAME]\n"
@@ -505,7 +520,15 @@ int runClient(int argc, char** argv) {
         } else {
             maskpilot::DownloadSpec spec;
             spec.url = argv[1];
-            if (!maskpilot::isTorrentUrl(spec.url) && spec.url.find("://") == std::string::npos) {
+            bool metalink = false, inspectMetalink = false;
+            for (int argument = 4; argument < argc; ++argument) {
+                metalink = metalink || std::string(argv[argument]) == "--metalink";
+                inspectMetalink = inspectMetalink || std::string(argv[argument]) == "--inspect-metalink";
+            }
+            if (metalink && inspectMetalink)
+                throw std::invalid_argument("Choose either Metalink preview or download.");
+            if (!metalink && !inspectMetalink && !maskpilot::isTorrentUrl(spec.url) &&
+                spec.url.find("://") == std::string::npos) {
                 const std::filesystem::path source(std::u8string(spec.url.begin(), spec.url.end()));
                 // Normalize syntax only. The adapter validates and captures local bytes without first
                 // querying a potentially untrusted UNC/device source here.
@@ -526,11 +549,21 @@ int runClient(int argc, char** argv) {
                     *value = argv[next++];
                 }
             }
-            if (readOptions(spec, argc, argv, next)) {
+            const bool mediaInspection = readOptions(spec, argc, argv, next, true);
+            if (metalink || inspectMetalink) {
+                if (mediaInspection)
+                    throw std::invalid_argument("Metalink and media inspection are separate commands.");
+                return runMetalinkCommand(service, spec, inspectMetalink);
+            }
+            if (mediaInspection) {
                 inspectMedia(service, std::move(spec));
                 return 0;
             }
             id = service.add(spec).get();
+            if (spec.startPaused) {
+                std::cout << "TASK_ID " << id << std::endl;
+                return 0;
+            }
         }
         std::cout << "TASK_ID " << id << std::endl;
         bool liveTask = false;

@@ -77,6 +77,8 @@ TransferKind sourceKind(const DownloadSpec& spec) {
     return isFtpUrl(spec.url) ? TransferKind::Ftp : TransferKind::Http;
 }
 std::string validateSpec(const DownloadSpec& spec) {
+    if (auto error = validateMirrors(spec); !error.empty())
+        return error;
     if (auto error = validateMediaOrigins(spec); !error.empty())
         return error;
     if (auto error = validateLiveRecording(spec.live); !error.empty())

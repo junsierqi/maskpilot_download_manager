@@ -12,6 +12,9 @@ add_library(maskpilot_infrastructure
     src/ed2k/kad_lookup.cpp
     src/scheduling/queue_civil_time.cpp
     src/network/curl_transfer.cpp
+    src/network/mirror_transfer.cpp
+    src/metalink/metalink_document.cpp
+    src/metalink/metalink_inspector.cpp
     src/network/http_layout.cpp
     src/network/remote_file_transfer.cpp
     src/network/curl_runtime.cpp

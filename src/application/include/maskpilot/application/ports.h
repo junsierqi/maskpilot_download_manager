@@ -26,6 +26,9 @@ struct TransferEvent {
     std::int64_t downloaded = 0, total = -1, speed = 0;
     bool resumable = false;
     bool retryable = false;
+    // Only an explicitly reviewed mirror adapter may consume this source-specific failure.
+    // Local I/O, recovery, scanner and policy failures must leave this false.
+    bool alternativeSourceAllowed = false;
     int retryAfter = 0;
     std::string error;
     std::shared_ptr<const TransferDescription> description;

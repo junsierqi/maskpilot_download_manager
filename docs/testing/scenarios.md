@@ -235,3 +235,7 @@ guard cases remain selected. Mock finalization tests explicitly inject typed
 probe results and do not qualify real media bytes. Public resources use separate
 [measured qualification](site-compatibility.md); retain route failures and verify
 actual decoded streams/content, rather than helper exit or inventory alone.
+
+## Metalink and mirror acceptance
+
+Run `ctest --test-dir BUILD -R 'Mirrors|Metalink|metalink_product_path' --output-on-failure --no-tests=error`. Native model/XML/store/UI cases cover strict bounded identity, hostile paths/entities, preview cancellation, request editing and schema22-to23 backup. The owned product-path fixture exercises real local/remote manifests, no-payload preview, paused restart, 404/hash/length failover, isolated caches, authenticated HTTP/SOCKS5 and scanner/output refusal without fallback. Public mirror availability and publisher authenticity are separate from these deterministic checks.

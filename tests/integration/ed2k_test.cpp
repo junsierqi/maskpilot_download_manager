@@ -387,6 +387,7 @@ TEST(Ed2kProduct, UpgradeSchema20PreservesTasksAndBacksUpBeforeKadColumn) {
                            "TABLE tasks DROP COLUMN bt_tracker_refresh_minutes;ALTER TABLE tasks DROP COLUMN "
                            "bt_seed_ratio_permille;ALTER TABLE tasks DROP COLUMN bt_seed_seconds;ALTER TABLE "
                            "tasks DROP COLUMN bt_seed_milliseconds;"
+                           "ALTER TABLE tasks DROP COLUMN mirror_options;"
                            "ALTER TABLE tasks DROP COLUMN ed2k_kad_nodes; PRAGMA user_version=20;",
                            nullptr, nullptr, nullptr),
               SQLITE_OK);

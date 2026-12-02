@@ -53,6 +53,8 @@ struct AddDownloadDialog::Impl {
     QCheckBox *paused, *schedule, *stop;
     QDateTimeEdit *startTime, *stopTime;
     QPlainTextEdit* headers;
+    QPlainTextEdit* mirrorUrls;
+    QLineEdit* mirrorBytes;
     QPlainTextEdit *ed2kServers, *ed2kSources, *ed2kKadNodes;
     QComboBox *httpMethod, *postContentType;
     QPlainTextEdit* postBody;
@@ -285,6 +287,34 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
     impl_->headers->setMaximumHeight(70);
     options->addRow(t("Extra headers", "附加请求头"), impl_->headers);
     tabs->addTab(advanced, t("Advanced", "高级"));
+    auto* mirrorTab = new QWidget;
+    auto* mirrorLayout = new QVBoxLayout(mirrorTab);
+    auto* mirrorForm = new QFormLayout;
+    mirrorForm->setFormAlignment(Qt::AlignTop);
+    auto* mirrorNotice = new QLabel(
+        t("Alternative sources for the same file, tried in order after a source failure. "
+          "Anonymous HTTP(S) GET only; a SHA-256 on the Advanced tab is required. "
+          "Source-specific resume is retained; bytes from different mirrors are never combined.",
+          "同一文件的备用来源，来源失败时按顺序尝试。仅支持匿名 HTTP(S) GET；须在“高级”页填写 SHA-256。"
+          "保留各来源自己的续传数据，不拼接不同镜像的未校验内容。"));
+    mirrorNotice->setWordWrap(true);
+    mirrorNotice->setAlignment(Qt::AlignTop);
+    mirrorNotice->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+    mirrorLayout->addWidget(mirrorNotice);
+    impl_->mirrorUrls = new QPlainTextEdit;
+    impl_->mirrorUrls->setObjectName("mirrorUrls");
+    impl_->mirrorUrls->setPlaceholderText(
+        t("Up to 16 alternative URLs, one per line", "最多 16 个备用地址，每行一个"));
+    impl_->mirrorUrls->setMaximumHeight(150);
+    impl_->mirrorBytes = new QLineEdit;
+    impl_->mirrorBytes->setObjectName("mirrorExpectedBytes");
+    impl_->mirrorBytes->setPlaceholderText(
+        t("Optional exact byte count; leave empty if unknown", "可选：准确字节数；未知时留空"));
+    mirrorForm->addRow(t("Alternative mirrors", "备用镜像"), impl_->mirrorUrls);
+    mirrorForm->addRow(t("Expected file bytes", "预期文件字节数"), impl_->mirrorBytes);
+    mirrorLayout->addLayout(mirrorForm);
+    mirrorLayout->addStretch();
+    tabs->addTab(mirrorTab, t("Mirrors", "镜像"));
     auto* requestTab = new QWidget;
     auto* requestForm = new QFormLayout(requestTab);
     impl_->httpMethod = new QComboBox;
@@ -905,6 +935,13 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
 AddDownloadDialog::~AddDownloadDialog() = default;
 DownloadSpec AddDownloadDialog::specification() const {
     DownloadSpec s;
+    s.mirrors.urls = parseMirrorUrls(impl_->mirrorUrls->toPlainText().toStdString());
+    if (!impl_->mirrorBytes->text().trimmed().isEmpty()) {
+        bool valid = false;
+        s.mirrors.expectedBytes = impl_->mirrorBytes->text().trimmed().toLongLong(&valid);
+        if (!valid || s.mirrors.expectedBytes < 0 || s.mirrors.expectedBytes > 9007199254740991LL)
+            throw std::invalid_argument("Enter an exact nonnegative mirror file size or leave it empty.");
+    }
     s.maxStoredBytes = impl_->maxStoredBytes;
     s.sameOriginRedirectOnly = impl_->sameOriginRedirectOnly;
     s.url = impl_->url->text().trimmed().toStdString();
@@ -1028,6 +1065,9 @@ DownloadSpec AddDownloadDialog::specification() const {
 }
 void AddDownloadDialog::setSpecification(const DownloadSpec& spec) {
     impl_->maxStoredBytes = spec.maxStoredBytes;
+    impl_->mirrorUrls->setPlainText(QString::fromStdString(formatMirrorUrls(spec.mirrors.urls)));
+    impl_->mirrorBytes->setText(spec.mirrors.expectedBytes >= 0 ? QString::number(spec.mirrors.expectedBytes)
+                                                                : QString{});
     impl_->sameOriginRedirectOnly = spec.sameOriginRedirectOnly;
     const QSignalBlocker selectionBlock(impl_->selection);
     impl_->selection->invalidate();

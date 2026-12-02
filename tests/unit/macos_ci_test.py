@@ -276,7 +276,7 @@ class NativeSelectionTests(unittest.TestCase):
         script = Path(__file__).resolve().parents[2] / 'scripts/verify-macos.sh'
         assignment = next(line for line in script.read_text().splitlines() if line.startswith('selection='))
         selection = re.compile(shlex.split(assignment.partition('=')[2])[0])
-        for name in ('kad_product_path', 'ed2k_peer_product_path', 'ed2k_product_path',
+        for name in ('metalink_product_path', 'kad_product_path', 'ed2k_peer_product_path', 'ed2k_product_path',
                      'TorrentManagement.ActiveRefreshRetainsFailedListThenUsesReplacementTrackerForActualBytes',
                      'MediaInventory.DimensionedOggVideoWithMissingCodecsStaysVideoWithoutGuessingCompatibility'):
             with self.subTest(name=name):

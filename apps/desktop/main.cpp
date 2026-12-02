@@ -124,6 +124,7 @@ int main(int argc, char** argv) {
         }
         maskpilot::MainWindow window(service);
         window.setFtpDirectoryInspector(maskpilot::makeFtpDirectoryInspector());
+        window.setMetalinkInspector(maskpilot::makeMetalinkInspector());
         if (projects)
             window.setSiteProjectService(*projects);
         else

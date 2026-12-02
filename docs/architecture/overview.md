@@ -107,3 +107,9 @@ media guard and owned process group, with sanitized environment, cancellation,
 before staging, completion scanning or publication. The default factory always
 uses the native probe; explicit composition injection supports isolated mock-only
 orchestration tests. No persisted task schema or source authority changes.
+
+## Verified mirror routing
+
+`domain/mirrors` owns bounded public source/expected-size policy and its plain-text codec. `application/metalink` defines the cancellable inspection port. Infrastructure's private `metalink` module reads bounded XML through libxml2 and fetches remote metadata through the existing HTTP transport. The UI passes inspected specs into retained paused batch review; the coordinator remains the sole task/queue authority.
+
+`network/mirror_transfer` wraps the native HTTP adapter sequentially. Each reviewed source has its own URL-hashed recovery directory. An explicit source-failure event permits failover; local/scanner/configuration failures and control/budget stops prohibit it. SHA-256 and exact size precede scanning/publication. Schema23 adds `mirror_options` with backup; ownership restrictions reject browser/context/project mirror tasks. No second network stack or cross-source byte assembly is introduced.

@@ -49,7 +49,7 @@ class UnifiedTransfer final : public ITransferTransport {
             adapter = makeFtpTransfer();
             break;
         default:
-            adapter = makeCurlTransfer();
+            adapter = hasMirrors(task.spec.mirrors) ? makeMirrorTransfer() : makeCurlTransfer();
             break;
         }
         adapter->run(task, work, control, callback);

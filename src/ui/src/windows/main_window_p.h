@@ -79,6 +79,8 @@ struct MainWindow::Impl {
     MediaInspectionFunction mediaInspector;
     FtpDirectoryInspectionFunction ftpDirectoryInspector;
     QAction* ftpDirectoryAction = nullptr;
+    MetalinkInspectionFunction metalinkInspector;
+    QAction* metalinkAction = nullptr;
     SiteProjectService* projects = nullptr;
     bool projectsUnavailable = false;
     std::function<void(const std::filesystem::path&)> projectOpener;
@@ -142,5 +144,6 @@ struct MainWindow::Impl {
     void moveToQueue();
     std::string selectedQueueId() const;
     void batch(QString input = {});
+    void reviewFiles(std::vector<DownloadSpec>);
 };
 } // namespace maskpilot

@@ -6,6 +6,7 @@
 #include <maskpilot/domain/live.h>
 #include <maskpilot/domain/media.h>
 #include <maskpilot/domain/media_origins.h>
+#include <maskpilot/domain/mirrors.h>
 #include <maskpilot/domain/queue.h>
 #include <maskpilot/domain/sftp.h>
 #include <maskpilot/domain/torrent.h>
@@ -41,6 +42,7 @@ enum class TaskState {
     Count
 };
 struct DownloadSpec {
+    MirrorOptions mirrors;
     HttpRequest httpRequest;
     SftpOptions sftp;
     LiveRecordingOptions live;

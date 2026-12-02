@@ -579,7 +579,8 @@ TEST(Storage, MigratesPreviousSchemaWithoutChangingExistingProtocolsOrFiles) {
                                "bt_tracker_refresh_minutes",
                                "bt_seed_ratio_permille",
                                "bt_seed_seconds",
-                               "bt_seed_milliseconds"}) {
+                               "bt_seed_milliseconds",
+                               "mirror_options"}) {
         const auto sql = std::string("ALTER TABLE tasks DROP COLUMN ") + column;
         ASSERT_EQ(sqlite3_exec(connection, sql.c_str(), nullptr, nullptr, nullptr), SQLITE_OK);
     }

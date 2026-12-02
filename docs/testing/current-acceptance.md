@@ -227,3 +227,21 @@ Windows affected FTP/selection checks passed 10/10 in 13.97 seconds after fixtur
 repair. The compiled product CLI retained the exact site-qualified SHA-256 above;
 only tests and these explanatory records changed. Actual directory-symlink
 qualification is POSIX-specific and runs on the native Linux/macOS jobs.
+
+## Metalink and verified mirrors
+
+The Metalink increment adds schema23, standalone mirror identity policy, bounded
+UTF-8 v4/v3 inspection, and the existing retained paused-batch review path. Its
+focused selection is `Mirrors|Metalink|metalink_product_path|FtpDirectory|Migrat|TransferConstraintsStorage|ResponseContentTypeStorage|SiteProjectStorage|macos_ci_fixture`.
+The owned CLI fixture checks local/remote metadata, paused restart, interrupted
+source-specific resume, 404/invalid-Range/hash/size failover, actual response
+metadata, scanner/disk/budget refusal, authenticated HTTP/SOCKS5 with proxy-side
+DNS, selected-route refusal and no manifest Cookie forwarding to file mirrors.
+Native Qt checks cover both languages, narrow dialogs, editing, cancellation,
+retained queue receipts and Details; original migration assertions remain.
+
+Deterministic loopback acceptance does not qualify public mirror uptime, publisher
+authenticity or formal release. HTTP header discovery, FTP/P2P mirrors, recursive
+metadata and signatures remain outside scope. Earlier hosted results above do
+not qualify this increment; matching-source full regression and hosted checks
+are required for the combined four-format delivery.

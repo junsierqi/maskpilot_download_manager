@@ -36,6 +36,20 @@ void MainWindow::Impl::details() {
         auto displayedSource =
             it->spec.kind == TransferKind::Ed2k ? qs(it->spec.url) : safe.toDisplayString();
         QString ed2kDetails;
+        QString mirrorDetails;
+        if (hasMirrors(it->spec.mirrors)) {
+            auto actual = QUrl(qs(it->responseUrl));
+            actual.setQuery(QString{});
+            actual.setFragment({});
+            actual.setUserInfo({});
+            mirrorDetails =
+                "\n" + t("Reviewed sources: ", "已审核来源：") +
+                QString::number(it->spec.mirrors.urls.size() + 1) +
+                "\nSHA-256: " + qs(it->spec.expectedSha256) + "\n" + t("Expected bytes: ", "预期字节数：") +
+                (it->spec.mirrors.expectedBytes >= 0 ? QString::number(it->spec.mirrors.expectedBytes)
+                                                     : t("Unknown", "未知")) +
+                "\n" + t("Actual response: ", "实际响应：") + actual.toDisplayString() + "\n";
+        }
         if (it->spec.kind == TransferKind::Ed2k) {
             try {
                 const auto link = parseEd2kFileLink(it->spec.url);
@@ -68,7 +82,7 @@ void MainWindow::Impl::details() {
                            (it->resumable ? t("Validated", "已验证") : t("Not available", "不可用")) + "\n" +
                            t("Retries: ", "重试次数：") + QString::number(it->retries) + "\n" +
                            t("Completion scan: ", "完成后扫描：") + scanText(*it, chinese) + ed2kDetails +
-                           "\n\n" + qs(it->error));
+                           mirrorDetails + "\n\n" + qs(it->error));
     };
     update();
     auto* tick = new QTimer(dialog);

@@ -74,6 +74,10 @@ QByteArray encodeTaskList(const std::vector<Task>& tasks) {
     qsizetype estimatedBytes = 0;
     for (const auto& task : tasks) {
         const auto& spec = task.spec;
+        if (hasMirrors(spec.mirrors) &&
+            (task.ownerId != "standalone" || !task.projectId.empty() || !task.originGrantId.empty() ||
+             task.originAuthenticationRequired || !validateSpec(spec).empty()))
+            invalid();
         if (isEd2kUrl(spec.url) ? (!validateSpec(spec).empty() || task.ownerId != "standalone")
                                 : spec.ed2k != Ed2kOptions{})
             invalid();
@@ -139,6 +143,8 @@ QByteArray encodeTaskList(const std::vector<Task>& tasks) {
             object.insert("maxStoredBytes", static_cast<double>(spec.maxStoredBytes));
         if (spec.sameOriginRedirectOnly)
             object.insert("sameOriginRedirectOnly", true);
+        if (hasMirrors(spec.mirrors))
+            object.insert("mirrors", QString::fromStdString(encodeMirrors(spec.mirrors)));
         if (!spec.mediaOrigins.empty())
             object.insert("mediaOrigins", text(encodeMediaOrigins(spec.mediaOrigins)));
         if (spec.kind == TransferKind::Media)
@@ -237,7 +243,10 @@ DecodedTaskList decodeTaskList(const QByteArray& bytes,
                       "sftp",
                       "ed2k",
                       "live",
-                      "mediaOrigins"});
+                      "mediaOrigins",
+                      "mirrors"});
+        if (version != 2 && object.contains("mirrors"))
+            invalid();
         if (version != 2 && (object.contains("maxStoredBytes") || object.contains("sameOriginRedirectOnly")))
             invalid();
         if (version != 2 && (object.contains("httpMethod") || object.contains("postContentType")))
@@ -304,6 +313,7 @@ DecodedTaskList decodeTaskList(const QByteArray& bytes,
                 string(object, "postContentType", "application/x-www-form-urlencoded").toStdString();
         }
         spec.maxStoredBytes = storedBytes(object);
+        spec.mirrors = decodeMirrors(string(object, "mirrors").toStdString());
         spec.sameOriginRedirectOnly = boolean(object, "sameOriginRedirectOnly");
         spec.cookie.clear();
         spec.authorization.clear();
