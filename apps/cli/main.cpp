@@ -64,7 +64,11 @@ bool readOptions(maskpilot::DownloadSpec& spec, int argc, char** argv, int start
             // Explicit batch command is dispatched after ordinary request options are collected.
         } else if (option == "--paused")
             spec.startPaused = true;
-        else if (option == "--live-hls" || option == "--live-flv" || option == "--live-dash") {
+        else if (option == "--live-hls" || option == "--live-flv" || option == "--live-dash" ||
+                 option == "--live-rtmp") {
+            if (option == "--live-rtmp" &&
+                !(spec.url.starts_with("rtmp://") || spec.url.starts_with("rtmps://")))
+                throw std::invalid_argument("--live-rtmp requires an RTMP or RTMPS app/stream address.");
             spec.kind = maskpilot::TransferKind::Live;
             spec.live.format = option == "--live-hls"    ? maskpilot::LiveFormat::HlsTs
                                : option == "--live-dash" ? maskpilot::LiveFormat::Dash
@@ -436,14 +440,14 @@ int runClient(int argc, char** argv) {
             << "Trusted prefix options before URL/--resume/--project: --scan-program EXE\n"
                "  --scan-arg VALUE (repeat, including one literal {file}) --scan-timeout SECONDS\n"
                "  --waive-scan --resume TASK_ID DATA explicitly waives that stopped task's requirement.\n";
-        std::cout
-            << "Live: --live-hls|--live-flv|--live-dash --live-duration SECONDS --live-max-bytes BYTES\n"
-               "      --live-muxer EXE --live-origins-env MASKPILOT_MEDIA_ACCESS\n"
-               "      --source-cookie-env NAME --source-authorization-env NAME (memory only)\n"
-               "Media: --media --inspect-media --media-parser EXE --media-muxer EXE\n"
-               "       --media-mode auto|muxed|video-audio|audio|video --media-format-id ID\n"
-               "       --media-audio-id ID --media-container auto|mkv|mp4|webm|m4a|mp3|opus|flac\n"
-               "       --media-origins-env MASKPILOT_MEDIA_NAME (approved JSON rules, memory only)\n";
+        std::cout << "Live: --live-hls|--live-flv|--live-dash|--live-rtmp --live-duration SECONDS "
+                     "--live-max-bytes BYTES\n"
+                     "      --live-muxer EXE --live-origins-env MASKPILOT_MEDIA_ACCESS\n"
+                     "      --source-cookie-env NAME --source-authorization-env NAME (memory only)\n"
+                     "Media: --media --inspect-media --media-parser EXE --media-muxer EXE\n"
+                     "       --media-mode auto|muxed|video-audio|audio|video --media-format-id ID\n"
+                     "       --media-audio-id ID --media-container auto|mkv|mp4|webm|m4a|mp3|opus|flac\n"
+                     "       --media-origins-env MASKPILOT_MEDIA_NAME (approved JSON rules, memory only)\n";
         return argc == 1 ? 0 : 2;
     }
     try {

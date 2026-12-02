@@ -249,3 +249,7 @@ are required for the combined four-format delivery.
 ## Bounded DASH increment
 
 DASH adds schema 24, a shared private native live session, bounded MPD interpretation/refresh and local-only MP4 assembly. Its acceptance requires actual AVC/AAC MP4 probe AND full decode, selected origins/proxies, complete-unit control/scan/budget refusal, original23 backup/failed-migration rollback, stable named field projections and Qt configuration. Existing HLS/FLV/Metalink cases are refreshed after shared code changes. Hosted qualification is determined by matching commits and completed native jobs; earlier cohorts above do not qualify this increment. Broader DASH profiles remain explicitly unsupported.
+
+## Native RTMP/RTMPS increment
+
+RTMP/RTMPS adds a bounded private native wire/recording coordinator over the selected curl-managed TCP/TLS route, reusing format1 and schema24. Acceptance requires actual AVC/AAC FLV probe/decode, native TLS trust/refusal, proxy/no-bypass, received-media accounting and controls, plus the affected HLS/FLV/DASH/Metalink and persistence paths. Source-level checks or old platform cohorts do not qualify this increment; record current test/commit evidence before declaring completion.

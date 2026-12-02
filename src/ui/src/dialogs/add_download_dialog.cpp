@@ -730,7 +730,8 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
     liveForm->addRow(impl_->live);
     impl_->liveFormat = new QComboBox;
     impl_->liveFormat->setObjectName("liveFormat");
-    impl_->liveFormat->addItems({"HLS → MPEG-TS (.ts)", "HTTP-FLV (.flv)", "DASH → MP4 (.mp4)"});
+    impl_->liveFormat->addItems(
+        {"HLS → MPEG-TS (.ts)", "HTTP-FLV (.flv)", "DASH → MP4 (.mp4)", "RTMP / RTMPS (.flv)"});
     liveForm->addRow(t("Stream format", "直播格式"), impl_->liveFormat);
     impl_->liveDuration = new QSpinBox;
     impl_->liveDuration->setObjectName("liveDuration");
@@ -747,7 +748,8 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
     connect(impl_->liveSize, &QSpinBox::valueChanged, this,
             [this](int mib) { impl_->exactLiveBytes = static_cast<std::int64_t>(mib) * 1024 * 1024; });
     auto* liveNote = new QLabel(
-        t("Use a direct HLS, HTTP-FLV or clear fMP4 DASH URL. Ordinary TS/FLV and non-DRM AES-128 TS need no "
+        t("RTMP/RTMPS uses app/stream URLs with classic AVC/AAC or MP3, without HTTP headers. "
+          "Use a direct HLS, HTTP-FLV or clear fMP4 DASH URL. Ordinary TS/FLV and non-DRM AES-128 TS need no "
           "media "
           "component. fMP4, discontinuities and separate audio with a matching program clock need a trusted "
           "local processor in "
@@ -756,6 +758,7 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
           "pause/cancel never publishes, and resume begins a new recording. DRM and delta playlists are "
           "unsupported. DASH MP4 needs the trusted local processor; changing periods and low-latency "
           "partials are unsupported.",
+          "RTMP/RTMPS 使用 app/stream 地址，支持传统 AVC/AAC 或 MP3，不使用 HTTP 请求头。"
           "填写 HLS、HTTP-FLV 或非加密 fMP4 DASH 直链。普通 TS／FLV 和非 DRM 的 AES-128 TS 无需媒体组件。"
           "fMP4、不连续片段及节目时钟对齐的独立音轨需在“媒体访问”选择可信本地处理组件；"
           "额外来源也需在该页明确授权。低延迟 HLS 仅下载完整分片。右键活动任务可结束并保存，"
@@ -900,6 +903,9 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
             return;
         }
         auto error = validateSpec(spec);
+        if (error.empty() && impl_->live->isChecked() && impl_->liveFormat->currentIndex() == 3 &&
+            !(spec.url.starts_with("rtmp://") || spec.url.starts_with("rtmps://")))
+            error = "RTMP recording requires an RTMP or RTMPS app/stream address.";
         if (error.empty() && isEd2kUrl(spec.url) && !spec.startPaused && spec.ed2k.servers.empty() &&
             spec.ed2k.sources.empty() && spec.ed2k.kadNodes.empty() &&
             parseEd2kFileLink(spec.url).sources.empty())
@@ -978,7 +984,9 @@ DownloadSpec AddDownloadDialog::specification() const {
     if (impl_->live->isChecked()) {
         s.kind = TransferKind::Live;
         s.audioOnly = false;
-        s.live.format = static_cast<LiveFormat>(impl_->liveFormat->currentIndex());
+        s.live.format = impl_->liveFormat->currentIndex() == 3
+                            ? LiveFormat::Flv
+                            : static_cast<LiveFormat>(impl_->liveFormat->currentIndex());
         s.live.durationSeconds = impl_->liveDuration->value();
         s.live.maxBytes = impl_->exactLiveBytes;
     }
@@ -1125,7 +1133,9 @@ void AddDownloadDialog::setSpecification(const DownloadSpec& spec) {
         headers << QString::fromStdString(name + ": " + value);
     impl_->headers->setPlainText(headers.join('\n'));
     impl_->media->setChecked(spec.kind == TransferKind::Media);
-    impl_->liveFormat->setCurrentIndex(static_cast<int>(spec.live.format));
+    impl_->liveFormat->setCurrentIndex((spec.url.starts_with("rtmp://") || spec.url.starts_with("rtmps://"))
+                                           ? 3
+                                           : static_cast<int>(spec.live.format));
     impl_->liveDuration->setValue(spec.live.durationSeconds);
     impl_->liveSize->setValue(static_cast<int>((spec.live.maxBytes + 1048575) / 1048576));
     impl_->exactLiveBytes = spec.live.maxBytes;

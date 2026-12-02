@@ -30,6 +30,9 @@ add_library(maskpilot_infrastructure
     src/media/live_playlist.cpp
     src/media/live_assembly.cpp
     src/media/live_session.cpp
+    src/media/rtmp_protocol.cpp
+    src/media/rtmp_recording.cpp
+    src/network/stream_connection.cpp
     src/media/dash_manifest.cpp
     src/media/dash_recording.cpp
     src/media/live_transfer.cpp
