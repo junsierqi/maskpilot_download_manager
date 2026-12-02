@@ -203,3 +203,17 @@ UDP fixture requires iterative routing through different nodes before a real TCP
 peer can serve proof-checked bytes. Selected proxy, cancellation and malformed
 replies cannot authorize direct traffic or publication. Controlled loopback peers
 are distinct from public Kad availability; record each public run separately.
+
+## BT Tracker administration and seeding policy
+
+`ctest --test-dir <build> -R 'TorrentManagement|TorrentEngine|TorrentProxy|TaskList|Storage|Store' --output-on-failure --no-tests=error`
+covers manual append/replacement, real HTTP-list-to-Tracker-to-peer data, proxy
+routing, magnet metadata source preservation, malformed/oversized lists and private
+metainfo refusal, slow-feed cancellation, active refresh failure/retention/recovery,
+actual upload-ratio completion and pause/reopened-service active-time completion.
+The refresh case observes two real one-minute intervals; it uses no production
+clock override. Schema21-to22 migration preserves metainfo and original backups.
+Strict Qt/CLI/import/store tests retain configuration and reject corrupted fields.
+Set MASKPILOT_TEST_NATIVE_UI=1 and MASKPILOT_BT_UI_SCREENSHOT=<absolute-prefix> for
+English/Chinese normal and narrow editor captures. Local peers do not qualify
+public Tracker availability or general torrent discovery.

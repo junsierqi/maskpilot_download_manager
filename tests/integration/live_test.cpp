@@ -143,6 +143,11 @@ TEST(LiveStorage, StrictPublicConfigurationCodecAndActualVersionSeventeenMigrati
     sqlite3* db = nullptr;
     ASSERT_EQ(sqlite3_open(database.string().c_str(), &db), SQLITE_OK);
     ASSERT_EQ(sqlite3_exec(db,
+                           "ALTER TABLE tasks DROP COLUMN bt_trackers;ALTER TABLE tasks DROP COLUMN "
+                           "bt_tracker_subscriptions;ALTER TABLE tasks DROP COLUMN bt_replace_trackers;ALTER "
+                           "TABLE tasks DROP COLUMN bt_tracker_refresh_minutes;ALTER TABLE tasks DROP COLUMN "
+                           "bt_seed_ratio_permille;ALTER TABLE tasks DROP COLUMN bt_seed_seconds;ALTER TABLE "
+                           "tasks DROP COLUMN bt_seed_milliseconds;"
                            "ALTER TABLE tasks DROP COLUMN ed2k_kad_nodes;"
                            "ALTER TABLE tasks DROP COLUMN ed2k_servers;"
                            "ALTER TABLE tasks DROP COLUMN ed2k_sources;"

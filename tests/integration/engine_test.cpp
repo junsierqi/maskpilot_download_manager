@@ -572,7 +572,14 @@ TEST(Storage, MigratesPreviousSchemaWithoutChangingExistingProtocolsOrFiles) {
                                "media_origins",
                                "ed2k_servers",
                                "ed2k_sources",
-                               "ed2k_kad_nodes"}) {
+                               "ed2k_kad_nodes",
+                               "bt_trackers",
+                               "bt_tracker_subscriptions",
+                               "bt_replace_trackers",
+                               "bt_tracker_refresh_minutes",
+                               "bt_seed_ratio_permille",
+                               "bt_seed_seconds",
+                               "bt_seed_milliseconds"}) {
         const auto sql = std::string("ALTER TABLE tasks DROP COLUMN ") + column;
         ASSERT_EQ(sqlite3_exec(connection, sql.c_str(), nullptr, nullptr, nullptr), SQLITE_OK);
     }

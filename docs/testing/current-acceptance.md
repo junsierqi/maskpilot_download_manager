@@ -156,3 +156,28 @@ Both published 2,907,254 bytes with the preceding MD4 and SHA-256, within a
 executed. This demonstrates public Kad-to-verified-TCP interoperability for that
 resource and bootstrap cohort, without qualifying arbitrary peers, low-ID
 callbacks, publishing, encryption, UDP proxies or long-duration stability.
+
+## BT administration local acceptance
+
+On 2026-12-02 the Windows native candidate passed 152/152 affected CTest cases
+in 445.57 seconds, including existing BT/proxy/ED2K/Kad/store/task-list and
+native-budget/scan regressions. All 43 declared candidate file hashes remained
+unchanged throughout that run. The real subscription case observed two one-minute
+intervals: a failed refresh retained the accepted list, then a successful refresh
+changed the Tracker and completed verified file bytes in 124.66 seconds.
+HTTP CONNECT and SOCKS5 carried actual feed/Tracker/peer traffic, with no direct
+UDP datagrams reaching an owned guard. Magnet handoff preserved original metainfo
+sources. Actual upload-ratio completion released the seed and preserved output;
+normal pause/service reopen retained the observed active seed counter and reached
+its configured limit. Schema21-to22 backup and older migration consumers passed.
+
+Native Windows Qt passed its bilingual editor/store test separately (1/1 in
+3.26 seconds); English/Chinese normal and narrow screenshots were inspected.
+An initial functional run failed only an incorrect fixed proxy-byte test floor;
+the assertion now derives the minimum from the independent fixture payload, and
+both proxy cases passed the affected run. The failed log remains retained.
+Documentation then recorded these measured results and reconciled the older FTP
+matrix wording; compiled source/test hashes remained unchanged. This is local
+acceptance with controlled peers, not public BT or long-duration qualification.
+The next portable gate must include the new Kad product fixture in the macOS
+selection, in addition to the already selected native uppercase test cases.

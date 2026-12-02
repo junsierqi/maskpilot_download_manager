@@ -1,4 +1,5 @@
 #include "../windows/main_window_p.h"
+#include <QPlainTextEdit>
 #include <QTreeWidget>
 
 namespace maskpilot {
@@ -20,6 +21,15 @@ void MainWindow::Impl::torrentDetails(const Task& initial) {
     layout->addWidget(title);
     layout->addWidget(status);
     layout->addWidget(destination);
+    auto* trackerStatus = new QLabel;
+    trackerStatus->setWordWrap(true);
+    trackerStatus->setTextFormat(Qt::PlainText);
+    layout->addWidget(trackerStatus);
+    auto* trackers = new QPlainTextEdit;
+    trackers->setObjectName("torrentEffectiveTrackers");
+    trackers->setReadOnly(true);
+    trackers->setMaximumHeight(95);
+    layout->addWidget(trackers);
     auto* files = new QTreeWidget;
     files->setObjectName("torrentFiles");
     files->setHeaderLabels({t("Files to download", "下载文件"), t("Size", "大小")});
@@ -59,7 +69,8 @@ void MainWindow::Impl::torrentDetails(const Task& initial) {
         bool saving = false;
     };
     auto view = std::make_shared<View>();
-    auto refresh = [this, id = initial.id, view, files, title, status, apply, start, selectAll, none] {
+    auto refresh = [this, id = initial.id, view, files, title, status, apply, start, selectAll, none,
+                    trackers, trackerStatus] {
         const auto tasks = service.snapshot();
         const auto it =
             std::find_if(tasks.begin(), tasks.end(), [&](const auto& task) { return task.id == id; });
@@ -72,6 +83,14 @@ void MainWindow::Impl::torrentDetails(const Task& initial) {
         }
         title->setText(it->torrent.name.empty() ? pathString(it->spec.destination.filename())
                                                 : qs(it->torrent.name));
+        const auto urls = QString::fromStdString(formatTorrentTrackerList(it->torrent.trackers));
+        if (trackers->toPlainText() != urls)
+            trackers->setPlainText(urls);
+        trackerStatus->setText(
+            t("Trackers: ", "Tracker 数量：") + QString::number(it->torrent.trackers.size()) + "  ·  " +
+            qs(it->torrent.trackerStatus) + "\n" + t("Active seeding: ", "累计做种：") +
+            QString::number(it->seededMilliseconds / 1000) + " s  ·  " + t("Share ratio: ", "分享率：") +
+            (it->total > 0 ? QString::number(static_cast<double>(it->uploaded) / it->total, 'f', 3) : "—"));
         status->setText(stateText(it->state, chinese) + "  ·  " + t("Downloaded ", "已下载 ") +
                         bytes(it->downloaded) + " / " + bytes(it->total) + "  ·  " +
                         t("Uploaded ", "已上传 ") + bytes(it->uploaded) + "\n" + t("Download ", "下载 ") +

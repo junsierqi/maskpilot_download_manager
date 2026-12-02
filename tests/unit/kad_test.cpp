@@ -93,17 +93,19 @@ TEST(Kad, SourceRepliesRequireTargetSenderTypeAndBoundedTags) {
     EXPECT_THROW(wire::kadSourceResponse(packet, target, sender, 3), std::invalid_argument);
 }
 TEST(Kad, CompressedPacketsHaveIndependentHardDecompressionBounds) {
-    wire::Bytes body(1024, 0x42), packed(compressBound(body.size()));
-    uLongf size = packed.size();
-    ASSERT_EQ(compress2(packed.data(), &size, body.data(), body.size(), Z_BEST_SPEED), Z_OK);
+    wire::Bytes body(1024, 0x42), packed(compressBound(static_cast<uLong>(body.size())));
+    uLongf size = static_cast<uLongf>(packed.size());
+    ASSERT_EQ(compress2(packed.data(), &size, body.data(), static_cast<uLong>(body.size()), Z_BEST_SPEED),
+              Z_OK);
     packed.resize(size);
     wire::Bytes packet{0xe5, 0x09};
     packet.insert(packet.end(), packed.begin(), packed.end());
     EXPECT_EQ(wire::decodeKadPacket(packet).payload, body);
     body.resize(65506);
-    packed.resize(compressBound(body.size()));
-    size = packed.size();
-    ASSERT_EQ(compress2(packed.data(), &size, body.data(), body.size(), Z_BEST_SPEED), Z_OK);
+    packed.resize(compressBound(static_cast<uLong>(body.size())));
+    size = static_cast<uLongf>(packed.size());
+    ASSERT_EQ(compress2(packed.data(), &size, body.data(), static_cast<uLong>(body.size()), Z_BEST_SPEED),
+              Z_OK);
     packet.assign({0xe5, 0x09});
     packet.insert(packet.end(), packed.begin(), packed.begin() + size);
     EXPECT_THROW(wire::decodeKadPacket(packet), std::invalid_argument);

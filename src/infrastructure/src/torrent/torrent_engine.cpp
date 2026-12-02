@@ -1,6 +1,7 @@
 #include "../filesystem/platform_paths.h"
 #include "../filesystem/transfer_files.h"
 #include "torrent_internal.h"
+#include "torrent_tracker_lists.h"
 #include <algorithm>
 #include <boost/asio/error.hpp>
 #include <boost/asio/io_context.hpp>
@@ -730,8 +731,18 @@ struct LazyRuntime {
     }
 };
 lt::add_torrent_params parameters(const ti::ParsedTorrent& parsed, const Task& task, const Storage& storage,
-                                  bool published, const TransferControl& control) {
+                                  bool published, const TransferControl& control,
+                                  const std::vector<std::string>& subscribed) {
     auto params = parsed.params;
+    if (task.spec.torrent.replaceTrackers || !task.spec.torrent.trackers.empty() || !subscribed.empty()) {
+        params.trackers = effectiveTorrentTrackers(task.spec.torrent, parsed.params.trackers, subscribed);
+        params.tracker_tiers.resize(params.trackers.size());
+        for (std::size_t i = 0; i < params.trackers.size(); ++i)
+            params.tracker_tiers[i] = static_cast<int>(i);
+#if TORRENT_ABI_VERSION < 4
+        params.flags |= lt::torrent_flags::override_trackers;
+#endif
+    }
     params.save_path = ti::pathText(published ? storage.final : storage.stage);
     params.part_file_dir = storage.parts;
     params.renamed_files.clear();
@@ -790,12 +801,16 @@ class TorrentTransfer final : public ITransferTransport {
         TransferEvent event;
         event.phase = TaskState::Probing;
         event.torrentPublished = task.torrentPublished;
+        event.seededMilliseconds = task.seededMilliseconds;
         std::shared_ptr<Runtime> runtime;
         std::shared_ptr<Job> job;
         std::optional<Storage> storage;
+        std::unique_ptr<ti::TrackerLists> trackerLists;
         TransferOutcome outcome = TransferOutcome::Attention;
         std::string error;
         try {
+            if (task.seededMilliseconds < 0)
+                throw std::invalid_argument("Invalid active seeding counter.");
             if (const auto invalid = validateSpec(task.spec); !invalid.empty())
                 throw std::invalid_argument(invalid);
             auto authenticatedSpec = task.spec;
@@ -812,6 +827,9 @@ class TorrentTransfer final : public ITransferTransport {
                 throw std::invalid_argument(
                     "BitTorrent does not support TLS-to-proxy connections. Use an HTTP or SOCKS5 proxy.");
             auto parsed = ti::parse(task.spec);
+            if (parsed.params.ti && parsed.params.ti->priv() &&
+                !task.spec.torrent.trackerSubscriptions.empty())
+                throw std::invalid_argument("Private torrents cannot use automatic Tracker subscriptions.");
             storage = storageFor(task, work, parsed.description.infoHash, true);
             event.torrentPublished = storage->published;
             // Resume blobs are never trusted for paths, flags or verified pieces. All recovered bytes are
@@ -841,6 +859,10 @@ class TorrentTransfer final : public ITransferTransport {
                     }
                 }
             }
+            parsed.description.trackers =
+                effectiveTorrentTrackers(task.spec.torrent, parsed.params.trackers, {});
+            if (!task.spec.torrent.trackerSubscriptions.empty())
+                parsed.description.trackerStatus = "Subscriptions have not been loaded for this run.";
             if (parsed.description.files)
                 event.description = std::make_shared<TransferDescription>(parsed.description);
             if (storage->published && parsed.description.files)
@@ -860,13 +882,40 @@ class TorrentTransfer final : public ITransferTransport {
                 outcome = TransferOutcome::SelectionRequired;
             } else {
                 checkProxyEndpoint(task.spec, control);
+                std::vector<std::string> subscribed;
+                std::string trackerStatus;
+                if (!task.spec.torrent.trackerSubscriptions.empty()) {
+                    trackerLists = std::make_unique<ti::TrackerLists>(task.spec, control);
+                    trackerLists->start();
+                    while (trackerLists->busy() && !stopped(control) && !control.finish)
+                        std::this_thread::sleep_for(25ms);
+                    if (stopped(control) || control.finish)
+                        throw ProxyCheckStopped{};
+                    auto initial = trackerLists->take();
+                    if (!initial || !initial->error.empty())
+                        throw std::runtime_error(initial ? initial->error
+                                                         : "Tracker subscription returned no result.");
+                    subscribed = std::move(initial->trackers);
+                    trackerStatus = "Tracker subscriptions loaded; automatic refresh enabled.";
+                }
+                parsed.description.trackers =
+                    effectiveTorrentTrackers(task.spec.torrent, parsed.params.trackers, subscribed);
+                parsed.description.trackerStatus = trackerStatus;
+                event.description = std::make_shared<TransferDescription>(parsed.description);
+                callback(event);
+                event.description.reset();
                 runtime = owner_->get(task);
-                job = runtime->add(parameters(parsed, task, *storage, storage->published, control), control);
+                job = runtime->add(
+                    parameters(parsed, task, *storage, storage->published, control, subscribed), control);
                 bool haveMetadata = static_cast<bool>(parsed.description.files);
                 bool prioritiesReady = haveMetadata;
                 bool checking = true;
                 auto lastEvent = Clock::now() - 1s, lastSave = Clock::now();
                 std::int64_t lastDownloadLimit = -1, lastUploadLimit = -1;
+                auto nextTrackerRefresh =
+                    Clock::now() + std::chrono::minutes(task.spec.torrent.trackerRefreshMinutes);
+                auto seedTick = Clock::now();
+                bool wasSeeding = false;
                 for (;;) {
                     if (stopped(control)) {
                         outcome = control.cancel ? TransferOutcome::Cancelled : TransferOutcome::Paused;
@@ -875,6 +924,41 @@ class TorrentTransfer final : public ITransferTransport {
                     if (!runtime->alive())
                         throw std::runtime_error(
                             "Torrent engine stopped before storage ownership was released.");
+                    if (trackerLists) {
+                        if (auto update = trackerLists->take()) {
+                            if (update->error.empty()) {
+                                try {
+                                    const auto effective = effectiveTorrentTrackers(
+                                        task.spec.torrent, parsed.params.trackers, update->trackers);
+                                    std::vector<lt::announce_entry> entries;
+                                    for (const auto& url : effective) {
+                                        entries.emplace_back(url);
+                                        entries.back().tier = static_cast<std::uint8_t>(entries.size() - 1);
+                                    }
+                                    job->handle.replace_trackers(entries);
+                                    job->handle.force_reannounce();
+                                    subscribed = std::move(update->trackers);
+                                    parsed.description.trackers = effective;
+                                    trackerStatus = "Tracker subscriptions refreshed.";
+                                } catch (const std::invalid_argument&) {
+                                    trackerStatus = "Tracker refresh exceeded the combined limit; keeping "
+                                                    "the accepted list.";
+                                }
+                            } else {
+                                trackerStatus =
+                                    "Tracker subscription refresh failed; keeping the accepted list.";
+                            }
+                            parsed.description.trackerStatus = trackerStatus;
+                            event.description = std::make_shared<TransferDescription>(parsed.description);
+                            callback(event);
+                            event.description.reset();
+                        }
+                        if (Clock::now() >= nextTrackerRefresh && !trackerLists->busy()) {
+                            trackerLists->start();
+                            nextTrackerRefresh =
+                                Clock::now() + std::chrono::minutes(task.spec.torrent.trackerRefreshMinutes);
+                        }
+                    }
                     if (runtime->proxyAuthenticationFailed(job))
                         throw std::runtime_error("Proxy authentication failed. Check the proxy credentials.");
                     if (runtime->hintedTunnelsRejected(job))
@@ -887,13 +971,24 @@ class TorrentTransfer final : public ITransferTransport {
                     if (!haveMetadata && status.has_metadata) {
                         const auto snapshot = runtime->snapshot(job);
                         lt::error_code resumeError;
-                        const auto params = lt::read_resume_data(
+                        auto params = lt::read_resume_data(
                             lt::span<char const>(snapshot->data(), snapshot->size()), resumeError);
                         if (resumeError || !params.ti)
                             throw std::runtime_error("Received torrent metadata could not be inspected.");
                         auto spec = task.spec;
+                        // A live snapshot also contains effective subscription/manual destinations.
+                        // Persist only the original authoritative metainfo sources, never those additions.
+                        params.trackers = parsed.params.trackers;
+                        params.tracker_tiers = parsed.params.tracker_tiers;
                         spec.torrent.metadata = ti::metadataFrom(params);
                         parsed = ti::parse(spec);
+                        if (parsed.params.ti->priv() && !task.spec.torrent.trackerSubscriptions.empty())
+                            throw std::invalid_argument(
+                                "Private torrent metadata refuses automatic Tracker subscriptions. Remove "
+                                "subscriptions and retry with its original Tracker.");
+                        parsed.description.trackers =
+                            effectiveTorrentTrackers(task.spec.torrent, parsed.params.trackers, subscribed);
+                        parsed.description.trackerStatus = trackerStatus;
                         // Preserve peers discovered by this live metadata handle for tracker-only magnets.
                         // Disk resume peer lists never enter this handoff or become routing authority.
                         auto hintedPeers = std::move(parsed.params.peers);
@@ -931,8 +1026,9 @@ class TorrentTransfer final : public ITransferTransport {
                             outcome = TransferOutcome::SelectionRequired;
                             break;
                         }
-                        job = runtime->add(parameters(parsed, task, *storage, storage->published, control),
-                                           control, false);
+                        job = runtime->add(
+                            parameters(parsed, task, *storage, storage->published, control, subscribed),
+                            control, false);
                         prioritiesReady = true;
                         lastDownloadLimit = lastUploadLimit = -1;
                         lastSave = Clock::now();
@@ -952,6 +1048,15 @@ class TorrentTransfer final : public ITransferTransport {
                     }
                     checking = status.state == lt::torrent_status::checking_files ||
                                status.state == lt::torrent_status::checking_resume_data;
+                    const auto seedNow = Clock::now();
+                    if (wasSeeding) {
+                        const auto delta =
+                            std::chrono::duration_cast<std::chrono::milliseconds>(seedNow - seedTick).count();
+                        event.seededMilliseconds += std::min<std::int64_t>(
+                            delta, std::numeric_limits<std::int64_t>::max() - event.seededMilliseconds);
+                    }
+                    seedTick = seedNow;
+                    wasSeeding = haveMetadata && storage->published && !checking && status.is_finished;
                     event.phase = !haveMetadata                              ? TaskState::FetchingMetadata
                                   : checking                                 ? TaskState::Verifying
                                   : storage->published && status.is_finished ? TaskState::Seeding
@@ -973,7 +1078,9 @@ class TorrentTransfer final : public ITransferTransport {
                         if (!status.is_finished)
                             throw std::runtime_error("Published torrent bytes failed verification. They were "
                                                      "preserved without repair.");
-                        if (!task.spec.torrent.seedAfterDownload || control.finish) {
+                        if (torrentSeedLimitReached(task.spec.torrent, event.total, event.uploaded,
+                                                    event.seededMilliseconds) ||
+                            control.finish) {
                             outcome = TransferOutcome::Complete;
                             break;
                         }
@@ -1004,11 +1111,13 @@ class TorrentTransfer final : public ITransferTransport {
                         }
                         publish(*storage);
                         event.torrentPublished = true;
-                        if (!task.spec.torrent.seedAfterDownload) {
+                        if (torrentSeedLimitReached(task.spec.torrent, event.total, event.uploaded,
+                                                    event.seededMilliseconds) ||
+                            control.finish) {
                             outcome = TransferOutcome::Complete;
                             break;
                         }
-                        auto seed = parameters(parsed, task, *storage, true, control);
+                        auto seed = parameters(parsed, task, *storage, true, control, subscribed);
                         seed.total_uploaded = event.uploaded;
                         job = runtime->add(std::move(seed), control, false);
                         lastDownloadLimit = lastUploadLimit = -1;
@@ -1021,6 +1130,13 @@ class TorrentTransfer final : public ITransferTransport {
                     }
                     std::this_thread::sleep_for(100ms);
                 }
+                if (wasSeeding) {
+                    const auto delta =
+                        std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - seedTick)
+                            .count();
+                    event.seededMilliseconds += std::min<std::int64_t>(
+                        delta, std::numeric_limits<std::int64_t>::max() - event.seededMilliseconds);
+                }
             }
         } catch (const ProxyCheckStopped&) {
             outcome = control.cancel ? TransferOutcome::Cancelled : TransferOutcome::Paused;
@@ -1031,6 +1147,7 @@ class TorrentTransfer final : public ITransferTransport {
             error = exception.what();
         }
         std::string networkDiagnostics;
+        trackerLists.reset(); // Stop and join all subscription I/O before the terminal event.
         if (runtime && outcome != TransferOutcome::Complete) {
             try {
                 networkDiagnostics = runtime->networkDiagnostics();

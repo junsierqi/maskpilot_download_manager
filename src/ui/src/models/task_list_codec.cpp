@@ -159,11 +159,22 @@ QByteArray encodeTaskList(const std::vector<Task>& tasks) {
                                       static_cast<qsizetype>(spec.torrent.metadata->size()))
                                .toBase64();
             }
+            QJsonArray trackers, subscriptions;
+            for (const auto& url : spec.torrent.trackers)
+                trackers.append(text(url));
+            for (const auto& url : spec.torrent.trackerSubscriptions)
+                subscriptions.append(text(url));
             object.insert("torrent",
                           QJsonObject{{"allFiles", spec.torrent.allFiles},
                                       {"files", selected},
                                       {"seedAfterDownload", spec.torrent.seedAfterDownload},
                                       {"uploadLimit", static_cast<double>(spec.torrent.uploadLimit)},
+                                      {"trackers", trackers},
+                                      {"trackerSubscriptions", subscriptions},
+                                      {"replaceTrackers", spec.torrent.replaceTrackers},
+                                      {"trackerRefreshMinutes", spec.torrent.trackerRefreshMinutes},
+                                      {"seedRatioPermille", spec.torrent.seedRatioPermille},
+                                      {"seedSeconds", static_cast<double>(spec.torrent.seedSeconds)},
                                       {"metadata", QString::fromLatin1(metadata)}});
         }
         estimatedBytes += QJsonDocument(object).toJson(QJsonDocument::Compact).size() + 2;
@@ -362,12 +373,37 @@ DecodedTaskList decodeTaskList(const QByteArray& bytes,
             if (!object.value("torrent").isObject() || !isTorrentUrl(spec.url))
                 invalid();
             const auto torrent = object.value("torrent").toObject();
-            keys(torrent, {"allFiles", "files", "seedAfterDownload", "uploadLimit", "metadata"});
+            if (version != 2)
+                for (const auto* key : {"trackers", "trackerSubscriptions", "replaceTrackers",
+                                        "trackerRefreshMinutes", "seedRatioPermille", "seedSeconds"})
+                    if (torrent.contains(key))
+                        invalid();
+            keys(torrent, {"allFiles", "files", "seedAfterDownload", "uploadLimit", "metadata", "trackers",
+                           "trackerSubscriptions", "replaceTrackers", "trackerRefreshMinutes",
+                           "seedRatioPermille", "seedSeconds"});
             spec.torrent.allFiles = boolean(torrent, "allFiles", true, true);
             spec.torrent.seedAfterDownload = boolean(torrent, "seedAfterDownload", false, true);
             if (!torrent.contains("uploadLimit"))
                 invalid();
             spec.torrent.uploadLimit = integer(torrent, "uploadLimit", 0, 0, 2147483647);
+            spec.torrent.replaceTrackers = boolean(torrent, "replaceTrackers");
+            spec.torrent.trackerRefreshMinutes = integer(torrent, "trackerRefreshMinutes", 60, 1, 1440);
+            spec.torrent.seedRatioPermille = integer(torrent, "seedRatioPermille", 0, 0, 1000000);
+            spec.torrent.seedSeconds = integer(torrent, "seedSeconds", 0, 0, 31536000);
+            for (const auto* key : {"trackers", "trackerSubscriptions"}) {
+                if (!torrent.contains(key))
+                    continue;
+                if (!torrent[key].isArray() ||
+                    torrent[key].toArray().size() > (std::string_view(key) == "trackers" ? 256 : 4))
+                    invalid();
+                auto& urls = std::string_view(key) == "trackers" ? spec.torrent.trackers
+                                                                 : spec.torrent.trackerSubscriptions;
+                for (const auto& trackerUrl : torrent[key].toArray()) {
+                    if (!trackerUrl.isString() || trackerUrl.toString().size() > 4096)
+                        invalid();
+                    urls.push_back(trackerUrl.toString().toStdString());
+                }
+            }
             if (!torrent.value("files").isArray())
                 invalid();
             const auto selected = torrent.value("files").toArray();

@@ -183,8 +183,13 @@ std::string validateSpec(const DownloadSpec& spec) {
             }
         }
     } else if (spec.torrent.metadata || !spec.torrent.allFiles || !spec.torrent.selectedFiles.empty() ||
-               spec.torrent.seedAfterDownload || spec.torrent.uploadLimit != 0)
+               spec.torrent.seedAfterDownload || spec.torrent.uploadLimit != 0 ||
+               !spec.torrent.trackers.empty() || !spec.torrent.trackerSubscriptions.empty() ||
+               spec.torrent.replaceTrackers || spec.torrent.trackerRefreshMinutes != 60 ||
+               spec.torrent.seedRatioPermille || spec.torrent.seedSeconds)
         return "Torrent options require a torrent source.";
+    if (const auto error = validateTorrentManagement(spec.torrent); !error.empty())
+        return error;
     if (ftp && ((spec.kind == maskpilot::TransferKind::Media) || !spec.cookie.empty() ||
                 !spec.authorization.empty() || !spec.headers.empty() || !spec.referrer.empty()))
         return "FTP tasks cannot use media mode or HTTP request credentials and headers.";

@@ -113,6 +113,7 @@ struct Task {
     std::string error;
     TransferDescription torrent;
     std::int64_t uploaded = 0, uploadSpeed = 0;
+    std::int64_t seededMilliseconds = 0;
     int peers = 0, seeds = 0;
     bool torrentPublished = false;
     // Observed by the current native HTTP run, never accepted as request authority.

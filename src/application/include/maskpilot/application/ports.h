@@ -31,6 +31,7 @@ struct TransferEvent {
     std::shared_ptr<const TransferDescription> description;
     TorrentMetadata torrentMetadata;
     std::int64_t uploaded = 0, uploadSpeed = 0;
+    std::int64_t seededMilliseconds = 0;
     int peers = 0, seeds = 0;
     bool torrentPublished = false;
     std::string responseUrl;

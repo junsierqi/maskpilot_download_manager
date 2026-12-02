@@ -2,6 +2,16 @@
 
 Version 2 additionally accepts these optional, strictly typed public options:
 
+- Inside `torrent`, optional `trackers` (up to 256 strings),
+  `trackerSubscriptions` (up to four strings), `replaceTrackers` (boolean),
+  `trackerRefreshMinutes` (integer 1–1440, default 60), `seedRatioPermille`
+  (integer 0–1000000) and `seedSeconds` (integer 0–31536000) preserve task policy.
+  New fields default to empty/false/zero, except the refresh interval. URLs share
+  native validation; private metainfo refuses subscriptions. Either nonzero seed
+  threshold stops optional post-publication seeding. Active seed history is never
+  imported/exported; imported tasks remain paused with fresh counters. Schema 22
+  stores policy plus the original task's cumulative active milliseconds.
+
 - `ed2k` is optional for standalone `ed2k://|file|...|/` sources. It contains only optional `servers`, `sources` and `kadNodes` string arrays, at most 64 entries each. Entries use `host:port`; direct sources may additionally use `host:port:flags[:clientHash]`, with the hash-presence flag and 32-hex hash required to agree. Server inputs also accept `ed2k://|server|HOST|PORT|/`. Ports are 1?65535; hosts are ASCII DNS/IPv4. Credentials, unknown keys, wrong types and non-ED2K combinations are rejected. Schema 21 stores canonical endpoint lists, including explicit Kad bootstrap endpoints. `kadNodes` requires canonical numeric IPv4 and UDP ports, without encryption/hash extensions. Nonempty Kad nodes require a direct route; a selected proxy is rejected before UDP rather than bypassed. Import preserves inline proofs and creates paused tasks; no source contact or browser authority is granted. File links are capped at 3 MiB; whole lists remain 32 MiB/10,000 tasks. OS command-line and IPC limits remain separate.
 - `mediaOrigins` is a bounded public string for standalone media or live recording tasks only. Each line is `0 https://cdn.example.com:443\n` for anonymous access or `1 https://cdn.example.com:443\n` when login material is required. At most 16 distinct exact HTTP(S) origins are accepted; paths, user information, wildcards and duplicates (including the primary origin) are rejected. Schema 19 preserves the same public representation. Credentials and approval are excluded; import, restart and URL changes require explicit review and new approval, plus missing login material, before any source contact. This does not extend browser/context grants.
 - `httpMethod: "POST"` and `postContentType` describe an explicit single-attempt native HTTP(S) submission. Missing method means GET. The body and submission confirmation are excluded; imported POST tasks require newly supplied and confirmed content, including an explicitly empty body. No automatic replay or byte resume.

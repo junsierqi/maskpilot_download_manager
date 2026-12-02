@@ -77,3 +77,20 @@ No implicit bootstrap download or proxy-to-direct fallback occurs. Learned publi
 contacts cannot redirect discovery into private address ranges; explicitly local
 bootstrap inputs retain LAN fixture/use cases. This is source discovery, without
 publishing, callbacks, obfuscation or a replacement transfer engine.
+
+## BT administration
+
+Task-level management extends domain TorrentOptions with explicit and subscribed
+Tracker lists and ratio/time stop policies. Private torrent_tracker_lists owns
+asynchronous, cancelable curl-multi requests on the task route. Initial failure
+stops before torrent announcements; failed active refresh preserves the accepted
+live list. Accepted changes replace native handle Trackers and request announce.
+Subscription destinations never become original metainfo sources at handoff/resume.
+
+The manual task queue remains authoritative; library auto-management stays off.
+Native observed upload/selected-byte ratio and active post-publication milliseconds
+determine completion. The service saves running seed counters at five-second
+intervals and on normal pause/termination. Schema22 appends policy/counter columns
+with pre-upgrade backup. Qt editors, Details, strict task-list configuration and
+CLI reuse domain semantics. Known private metainfo refuses subscriptions; magnets
+cannot establish privacy before their initial explicit Tracker announcements.

@@ -207,6 +207,45 @@ Per-torrent metadata/file bounds are 16 MiB/20,000. Isolated HTTP CONNECT/SOCKS5
 maskpilot_cli C:/Downloads/example.torrent C:/Downloads/example C:/Downloads/state --select-files 0,2 --upload-limit 65536
 ```
 
+### Trackers, subscriptions and seeding limits
+
+In **New download → BT / Magnet**, add HTTP/HTTPS/UDP Tracker URLs, one per
+line. **Replace original Trackers** makes the configured list authoritative;
+an empty replacement clears originals. Otherwise entries supplement metainfo.
+Up to 256 unique Trackers may be active. **Tracker subscriptions** accepts up to
+four HTTP(S) plain-text list URLs, refreshed on start and every 1–1440 minutes
+(default 60). These are Tracker lists, not RSS feeds that create downloads.
+
+Subscription requests use the task's route and proxy credentials, without origin
+cookies or headers. Each list is limited to 64 KiB; refresh has a 15-second
+aggregate deadline, requires HTTP 200 without redirects, and rejects invalid or
+oversized lists without truncation. Initial failure requires retry or editing.
+Failed active refresh keeps the accepted list. Restart fetches subscriptions
+again; cached resume destinations are not trusted. Details shows effective
+Trackers and refresh status. Pause an unfinished task and use **Edit request /
+sign-in** to change its policy.
+
+With **Continue seeding** selected, either enabled share-ratio or active-time
+limit completes the task and releases its handle, preserving published files.
+Zero disables each limit. Ratio is cumulative uploaded payload divided by selected
+file bytes; active time excludes checking, pause and offline time. Normal pauses
+preserve the observed counter. Running counters save approximately every five seconds, so a
+crash may extend the limit by the unsaved interval. Schema 22 persists policy and
+counters; exports contain configuration, not elapsed history.
+
+Private metainfo refuses subscriptions. A magnet's private flag is unknown until
+metadata arrives; use original Trackers without subscriptions for private
+magnets. Tracker/subscription URLs and exports may contain private passkeys.
+Existing BT TCP proxy boundaries apply; UDP proxy support is not added.
+
+```powershell
+maskpilot_cli.exe "example.torrent" "D:\Downloads\example" ".\bt-data" --seed --seed-ratio-permille 1500 --seed-seconds 3600 --tracker "https://tracker.example/announce"
+```
+
+Repeat `--tracker` or `--tracker-subscription`; `--replace-trackers` replaces
+originals and `--tracker-refresh-minutes` selects the interval. Ratio 1500 means
+1.5×. No public Tracker or subscription defaults are installed.
+
 CLI is a bounded verification client; use desktop for sustained downloading/seeding. Ordinary non-live verification pauses unfinished tasks after 180 seconds; live tasks use recording bounds and finalization.
 
 Native HTTP can cap stored payload and same-origin redirects, for example:

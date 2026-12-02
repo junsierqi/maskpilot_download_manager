@@ -7,7 +7,7 @@ IDs follow the development blueprint. An implementation does not qualify every p
 The standalone FTP directory flow discovers bounded MLSD trees and sends files,
 with relative paths preserved, to existing paused batch review. It does not add
 parallel FTP segments, empty-directory replication or atomic whole-tree publishing.
-Explicit bounded Kad2 source discovery supplements TCP index lookup after a completed public baseline transfer. Richer BT administration and selected real-site qualification remain the next ordered implementation items. Public availability and long qualification stay separate.
+Explicit bounded Kad2 source discovery supplements TCP index lookup after a completed public baseline transfer. Task-level Tracker administration/subscriptions and bounded seeding are implemented with separate acceptance; selected real-site qualification remains the next ordered item. Public availability and long qualification stay separate.
 
 The candidate covers core downloading but **does not complete the original full product goal**. An entry point alone cannot mark a blueprint item complete. Remaining work below requires implementation/independent acceptance, not an assumption that the user cancelled it.
 
@@ -44,8 +44,8 @@ Master supports bounded HLS/HTTP-FLV recording, duration/size limits, finish/sav
 | F-12 | URL/request refresh/identity checks | Durable URL futures and explicit menu feedback; failed saves preserve memory/database; ED2K identity remains fixed. Changed URLs cannot mix resource versions; refreshed credentials remain process-local |
 | F-13 | SHA/same-volume publication/error state | Bad ranges/digests never publish; no overwrite; full disk-failure environments separate |
 | F-14 | Bilingual UI/install/uninstall/offline recovery/rollback/migrations | Upgrade backups; smoke removes development PATH; rollback covers files only; clean systems separate |
-| F-15 (partial) | FTP/FTPS adapter/request options | Local FTP/TLS faults; no remote browsing/recursive FTP crawl |
-| F-17 (partial) | Independent BT/unified tasks/selection/seeding/isolated TCP proxies | Local v1/v2/hybrid/magnets/tracker-only metadata/resume/rate-limited seeding; mirrors/remote control/plugins/BT HTTPS/UDP proxies missing |
+| F-15 (partial) | FTP/FTPS files and bounded recursive MLSD directory review | Local nested/TLS/cancellation/safe-path cases; no legacy LIST, empty-directory replication or atomic whole-tree publication |
+| F-17 (partial) | Independent BT/unified tasks/selection/seeding/isolated TCP proxies | Local v1/v2/hybrid/magnets/tracker-only metadata/resume/rate-limited seeding, task-level Tracker lists/subscriptions and ratio/time policies; mirrors/remote control/plugins/BT HTTPS/UDP proxies missing |
 | F-16 (partial) | Firefox 150+ temporary extension/panel/native bridge | Real local browser flows; signatures/production policy external |
 | F-18 (partial) | Linux native build/adapters/local package; macOS native build/adapters/core CI | [Linux](../testing/linux-acceptance.md): Ubuntu 26.04 x64 and kernel 6.9+ scope only, not all systems/headless service. [macOS](../testing/macos-acceptance.md) macOS 15 arm64/x86_64 native core CI passes; manual visual/deployment/optional-tool and release qualification remain |
 

@@ -5,6 +5,7 @@ target_sources(maskpilot_tests PRIVATE unit/ftp_directory_test.cpp integration/f
     unit/ftp_directory_ui_test.cpp)
 target_sources(maskpilot_tests PRIVATE integration/ed2k_test.cpp)
 target_sources(maskpilot_tests PRIVATE unit/kad_test.cpp)
+target_sources(maskpilot_tests PRIVATE unit/torrent_management_test.cpp unit/torrent_management_ui_test.cpp)
 add_executable(maskpilot_ed2k_probe support/ed2k_probe.cpp)
 target_link_libraries(maskpilot_ed2k_probe PRIVATE maskpilot_infrastructure)
 target_sources(maskpilot_tests PRIVATE unit/http_layout_test.cpp)

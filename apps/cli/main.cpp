@@ -89,6 +89,8 @@ bool readOptions(maskpilot::DownloadSpec& spec, int argc, char** argv, int start
             spec.torrent.seedAfterDownload = true;
         else if (option == "--no-seed")
             spec.torrent.seedAfterDownload = false;
+        else if (option == "--replace-trackers")
+            spec.torrent.replaceTrackers = true;
         else if (option == "--choose-files") {
             spec.torrent.allFiles = false;
             spec.torrent.selectedFiles.clear();
@@ -271,6 +273,22 @@ bool readOptions(maskpilot::DownloadSpec& spec, int argc, char** argv, int start
                 spec.ftpCaBundle = std::filesystem::path(std::u8string(value.begin(), value.end()));
             else if (option == "--upload-limit")
                 spec.torrent.uploadLimit = integerValue(value);
+            else if (option == "--tracker")
+                spec.torrent.trackers.push_back(value);
+            else if (option == "--tracker-subscription")
+                spec.torrent.trackerSubscriptions.push_back(value);
+            else if (option == "--tracker-refresh-minutes") {
+                const auto interval = integerValue(value);
+                if (interval < 1 || interval > 1440)
+                    throw std::invalid_argument("Tracker refresh must be between 1 and 1440 minutes.");
+                spec.torrent.trackerRefreshMinutes = static_cast<int>(interval);
+            } else if (option == "--seed-ratio-permille") {
+                const auto ratio = integerValue(value);
+                if (ratio < 0 || ratio > 1000000)
+                    throw std::invalid_argument("Seeding ratio must be between 0 and 1000000 permille.");
+                spec.torrent.seedRatioPermille = static_cast<int>(ratio);
+            } else if (option == "--seed-seconds")
+                spec.torrent.seedSeconds = integerValue(value);
             else if (option == "--select-files") {
                 spec.torrent.allFiles = false;
                 spec.torrent.selectedFiles.clear();
@@ -386,6 +404,8 @@ int runClient(int argc, char** argv) {
         std::cout << "Torrent: local.torrent or magnet:? URI, destination is a new directory.\n"
                      "         --choose-files --select-files 0,2 --all-files --seed --no-seed --upload-limit "
                      "BYTES\n"
+                     "         --tracker URL --replace-trackers --tracker-subscription HTTP_URL\n"
+                     "         --tracker-refresh-minutes 60 --seed-ratio-permille 1500 --seed-seconds 3600\n"
                      "Global --bt-no-discovery disables DHT, local discovery and automatic port mapping; "
                      "explicit trackers and peers remain enabled.\n"
                      "Non-live transfer verification pauses unfinished tasks after 180 seconds.\n"

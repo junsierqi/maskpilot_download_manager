@@ -59,6 +59,13 @@ void validateTaskContext(const Task& task) {
 }
 void validateTransferConstraints(const Task& task) {
     const auto& spec = task.spec;
+    const auto& torrent = spec.torrent;
+    const bool management = !torrent.trackers.empty() || !torrent.trackerSubscriptions.empty() ||
+                            torrent.replaceTrackers || torrent.trackerRefreshMinutes != 60 ||
+                            torrent.seedRatioPermille || torrent.seedSeconds || task.seededMilliseconds;
+    if (!validateTorrentManagement(torrent).empty() || task.seededMilliseconds < 0 ||
+        (management && spec.kind != TransferKind::BitTorrent))
+        throw std::invalid_argument("Invalid persistent torrent management configuration.");
     if (!validateMediaOrigins(spec).empty() || (!spec.mediaOrigins.empty() && task.ownerId != "standalone"))
         throw std::invalid_argument("Invalid persistent media origin policy.");
     if (!validateSftpOptions(spec.sftp, isSftpUrl(spec.url)).empty() ||
@@ -264,12 +271,12 @@ class Backend {
             int schemaVersion = 0;
             {
                 Statement version(db_, "PRAGMA user_version");
-                if (sqlite3_step(version.value) != SQLITE_ROW || sqlite3_column_int(version.value, 0) > 21 ||
+                if (sqlite3_step(version.value) != SQLITE_ROW || sqlite3_column_int(version.value, 0) > 22 ||
                     sqlite3_column_int(version.value, 0) < 0)
                     throw std::runtime_error("Database was created by a newer version.");
                 schemaVersion = sqlite3_column_int(version.value, 0);
             }
-            if (schemaVersion > 0 && schemaVersion < 21) {
+            if (schemaVersion > 0 && schemaVersion < 22) {
                 auto backupPath = path;
                 backupPath += L".before-v" + std::to_wstring(schemaVersion + 1) + L"-" +
                               std::filesystem::path(newTaskId()).wstring() + L".db";
@@ -467,6 +474,17 @@ COMMIT;)sql");
 ALTER TABLE tasks ADD COLUMN ed2k_kad_nodes TEXT NOT NULL DEFAULT '';
 PRAGMA user_version=21;
 COMMIT;)sql");
+            if (schemaVersion < 22)
+                execute(R"sql(BEGIN IMMEDIATE;
+ALTER TABLE tasks ADD COLUMN bt_trackers TEXT NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN bt_tracker_subscriptions TEXT NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN bt_replace_trackers INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN bt_tracker_refresh_minutes INTEGER NOT NULL DEFAULT 60;
+ALTER TABLE tasks ADD COLUMN bt_seed_ratio_permille INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN bt_seed_seconds INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN bt_seed_milliseconds INTEGER NOT NULL DEFAULT 0;
+PRAGMA user_version=22;
+COMMIT;)sql");
 
             Statement installation(
                 db_, "INSERT OR IGNORE INTO store_metadata(key,value) VALUES('installation_id',?)");
@@ -634,6 +652,25 @@ COMMIT;)sql");
             if (sqlite3_column_type(q.value, 71) != SQLITE_TEXT)
                 throw std::runtime_error("Saved Kad bootstrap endpoints have an invalid type.");
             t.spec.ed2k.kadNodes = parseEd2kEndpointList(text(71));
+            if (sqlite3_column_type(q.value, 72) != SQLITE_TEXT ||
+                sqlite3_column_type(q.value, 73) != SQLITE_TEXT)
+                throw std::runtime_error("Saved Tracker lists have invalid types.");
+            for (int column = 74; column <= 78; ++column)
+                if (sqlite3_column_type(q.value, column) != SQLITE_INTEGER)
+                    throw std::runtime_error("Saved torrent management fields have invalid types.");
+            const auto replaceTrackers = sqlite3_column_int64(q.value, 74);
+            const auto refresh = sqlite3_column_int64(q.value, 75);
+            const auto ratio = sqlite3_column_int64(q.value, 76);
+            if (replaceTrackers < 0 || replaceTrackers > 1 || refresh < 1 || refresh > 1440 || ratio < 0 ||
+                ratio > 1000000)
+                throw std::runtime_error("Saved torrent management fields are outside supported bounds.");
+            t.spec.torrent.trackers = parseTorrentTrackerList(text(72));
+            t.spec.torrent.trackerSubscriptions = parseTorrentTrackerList(text(73), true);
+            t.spec.torrent.replaceTrackers = replaceTrackers != 0;
+            t.spec.torrent.trackerRefreshMinutes = static_cast<int>(refresh);
+            t.spec.torrent.seedRatioPermille = static_cast<int>(ratio);
+            t.spec.torrent.seedSeconds = sqlite3_column_int64(q.value, 77);
+            t.seededMilliseconds = sqlite3_column_int64(q.value, 78);
             if (const auto message = validateCompletionScanRecord(t); !message.empty())
                 throw std::runtime_error(message);
             validateTransferConstraints(t);
@@ -668,8 +705,8 @@ speed_limit,scheduled_at,stop_at,state,downloaded,total,created_at,updated_at,re
 media,audio_only,media_format,media_downloader,media_muxer,ftp_tls,ftp_active,ftp_ca,kind,bt_all,bt_selection,
 bt_seed,bt_upload_limit,bt_metadata,bt_published,bt_uploaded,proxy_auth_required,owner_id,request_id,
 context_revision,proxy_credential_ref,origin_auth_required,request_name,queue_id,run_intent,
-media_selection_mode,media_primary_format,media_audio_format,media_container,max_stored_bytes,same_origin_redirect_only,response_url,response_content_type,project_id,project_revision,scan_required,scan_state,scan_at,http_method,post_content_type,sftp_authentication,sftp_host_key_sha256,sftp_private_key,live_format,live_duration,live_max_bytes,media_origins,ed2k_servers,ed2k_sources,ed2k_kad_nodes)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+media_selection_mode,media_primary_format,media_audio_format,media_container,max_stored_bytes,same_origin_redirect_only,response_url,response_content_type,project_id,project_revision,scan_required,scan_state,scan_at,http_method,post_content_type,sftp_authentication,sftp_host_key_sha256,sftp_private_key,live_format,live_duration,live_max_bytes,media_origins,ed2k_servers,ed2k_sources,ed2k_kad_nodes,bt_trackers,bt_tracker_subscriptions,bt_replace_trackers,bt_tracker_refresh_minutes,bt_seed_ratio_permille,bt_seed_seconds,bt_seed_milliseconds)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(id) DO UPDATE SET
 url=excluded.url,destination=excluded.destination,category=excluded.category,referrer=excluded.referrer,
 user_agent=excluded.user_agent,proxy=excluded.proxy,expected_sha256=excluded.expected_sha256,
@@ -694,7 +731,8 @@ http_method=excluded.http_method,post_content_type=excluded.post_content_type,
 sftp_authentication=excluded.sftp_authentication,sftp_host_key_sha256=excluded.sftp_host_key_sha256,
 sftp_private_key=excluded.sftp_private_key,live_format=excluded.live_format,
 live_duration=excluded.live_duration,live_max_bytes=excluded.live_max_bytes,media_origins=excluded.media_origins,
-ed2k_servers=excluded.ed2k_servers,ed2k_sources=excluded.ed2k_sources,ed2k_kad_nodes=excluded.ed2k_kad_nodes
+ed2k_servers=excluded.ed2k_servers,ed2k_sources=excluded.ed2k_sources,ed2k_kad_nodes=excluded.ed2k_kad_nodes,
+bt_trackers=excluded.bt_trackers,bt_tracker_subscriptions=excluded.bt_tracker_subscriptions,bt_replace_trackers=excluded.bt_replace_trackers,bt_tracker_refresh_minutes=excluded.bt_tracker_refresh_minutes,bt_seed_ratio_permille=excluded.bt_seed_ratio_permille,bt_seed_seconds=excluded.bt_seed_seconds,bt_seed_milliseconds=excluded.bt_seed_milliseconds
 WHERE tasks.owner_id=excluded.owner_id AND tasks.project_id=excluded.project_id AND tasks.project_revision=excluded.project_revision)sql");
         q.text(1, t.id);
         q.text(2, t.spec.url);
@@ -776,6 +814,13 @@ WHERE tasks.owner_id=excluded.owner_id AND tasks.project_id=excluded.project_id 
         q.text(70, formatEd2kEndpointList(t.spec.ed2k.servers));
         q.text(71, formatEd2kEndpointList(t.spec.ed2k.sources));
         q.text(72, formatEd2kEndpointList(t.spec.ed2k.kadNodes));
+        q.text(73, formatTorrentTrackerList(t.spec.torrent.trackers));
+        q.text(74, formatTorrentTrackerList(t.spec.torrent.trackerSubscriptions));
+        q.number(75, t.spec.torrent.replaceTrackers ? 1 : 0);
+        q.number(76, t.spec.torrent.trackerRefreshMinutes);
+        q.number(77, t.spec.torrent.seedRatioPermille);
+        q.number(78, t.spec.torrent.seedSeconds);
+        q.number(79, t.seededMilliseconds);
         if (sqlite3_step(q.value) != SQLITE_DONE || sqlite3_changes(db_) != 1)
             throw std::runtime_error("Cannot save task ownership or request identity.");
     }

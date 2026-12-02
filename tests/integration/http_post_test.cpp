@@ -274,6 +274,11 @@ TEST(HttpPost, MigratesSchema15WithBackupAndRejectsMalformedSavedMethod) {
     const auto bytes = path.u8string();
     ASSERT_EQ(sqlite3_open(reinterpret_cast<const char*>(bytes.c_str()), &database), SQLITE_OK);
     ASSERT_EQ(sqlite3_exec(database,
+                           "ALTER TABLE tasks DROP COLUMN bt_trackers;ALTER TABLE tasks DROP COLUMN "
+                           "bt_tracker_subscriptions;ALTER TABLE tasks DROP COLUMN bt_replace_trackers;ALTER "
+                           "TABLE tasks DROP COLUMN bt_tracker_refresh_minutes;ALTER TABLE tasks DROP COLUMN "
+                           "bt_seed_ratio_permille;ALTER TABLE tasks DROP COLUMN bt_seed_seconds;ALTER TABLE "
+                           "tasks DROP COLUMN bt_seed_milliseconds;"
                            "ALTER TABLE tasks DROP COLUMN ed2k_kad_nodes;"
                            "ALTER TABLE tasks DROP COLUMN ed2k_servers;"
                            "ALTER TABLE tasks DROP COLUMN ed2k_sources;"

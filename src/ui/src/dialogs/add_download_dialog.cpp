@@ -6,6 +6,7 @@
 #include <QDateTimeEdit>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -27,6 +28,7 @@
 #include <QUrl>
 #include <QUrlQuery>
 #include <QVBoxLayout>
+#include <cmath>
 #include <maskpilot/domain/kad.h>
 #include <maskpilot/ui/add_download_dialog.h>
 #include <random>
@@ -72,6 +74,10 @@ struct AddDownloadDialog::Impl {
     QComboBox* sftpAuthentication;
     QCheckBox *torrentAll, *torrentSeed;
     QSpinBox* torrentUpload;
+    QPlainTextEdit *torrentTrackers, *torrentSubscriptions;
+    QCheckBox* torrentReplace;
+    QSpinBox *torrentRefresh, *torrentSeedSeconds;
+    QDoubleSpinBox* torrentSeedRatio;
     TorrentMetadata torrentMetadata;
     std::vector<int> torrentSelection;
     std::string torrentSource;
@@ -490,6 +496,38 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
     torrentForm->addRow(impl_->torrentAll);
     torrentForm->addRow(impl_->torrentSeed);
     torrentForm->addRow(t("Upload limit", "上传限速"), impl_->torrentUpload);
+    impl_->torrentSeedRatio = new QDoubleSpinBox;
+    impl_->torrentSeedRatio->setObjectName("torrentSeedRatio");
+    impl_->torrentSeedRatio->setDecimals(3);
+    impl_->torrentSeedRatio->setRange(0, 1000);
+    impl_->torrentSeedRatio->setSingleStep(0.1);
+    impl_->torrentSeedRatio->setSpecialValueText(t("Disabled", "关闭"));
+    torrentForm->addRow(t("Stop at share ratio", "分享率达到后停止"), impl_->torrentSeedRatio);
+    impl_->torrentSeedSeconds = new QSpinBox;
+    impl_->torrentSeedSeconds->setObjectName("torrentSeedSeconds");
+    impl_->torrentSeedSeconds->setRange(0, 31536000);
+    impl_->torrentSeedSeconds->setSpecialValueText(t("Disabled", "关闭"));
+    impl_->torrentSeedSeconds->setSuffix(" s");
+    torrentForm->addRow(t("Stop after active seeding", "累计做种时间达到后停止"), impl_->torrentSeedSeconds);
+    impl_->torrentReplace = new QCheckBox(t("Replace original Trackers", "替换原始 Tracker 列表"));
+    impl_->torrentReplace->setObjectName("torrentReplaceTrackers");
+    torrentForm->addRow(impl_->torrentReplace);
+    impl_->torrentTrackers = new QPlainTextEdit;
+    impl_->torrentTrackers->setObjectName("torrentTrackers");
+    impl_->torrentTrackers->setMaximumHeight(90);
+    impl_->torrentTrackers->setPlaceholderText("https://tracker.example/announce");
+    torrentForm->addRow(t("Trackers", "Tracker 列表"), impl_->torrentTrackers);
+    impl_->torrentSubscriptions = new QPlainTextEdit;
+    impl_->torrentSubscriptions->setObjectName("torrentSubscriptions");
+    impl_->torrentSubscriptions->setMaximumHeight(75);
+    impl_->torrentSubscriptions->setPlaceholderText("https://lists.example/trackers.txt");
+    torrentForm->addRow(t("Tracker subscriptions", "Tracker 列表订阅"), impl_->torrentSubscriptions);
+    impl_->torrentRefresh = new QSpinBox;
+    impl_->torrentRefresh->setObjectName("torrentTrackerRefresh");
+    impl_->torrentRefresh->setRange(1, 1440);
+    impl_->torrentRefresh->setValue(60);
+    impl_->torrentRefresh->setSuffix(" min");
+    torrentForm->addRow(t("Refresh subscriptions", "订阅刷新间隔"), impl_->torrentRefresh);
     auto* torrentNote = new QLabel(
         t("Use a .torrent file or magnet link. Uncheck all files to obtain the file list first, then "
           "choose files in Details. Data is verified by pieces and published into a dedicated folder. "
@@ -498,7 +536,23 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
           "数据按分片校验并保存到独立目录。BT 下载期间会上传，完成后是否继续做种由你选择。"));
     torrentNote->setWordWrap(true);
     torrentForm->addRow(torrentNote);
-    const auto torrentIndex = tabs->addTab(torrentTab, "BT / Magnet");
+    auto* policyNote = new QLabel(
+        t("One Tracker URL per line, up to 256 combined; subscriptions accept up to 4 HTTP(S) text lists. "
+          "Empty lists add nothing; Replace can clear originals. Private torrents cannot use subscriptions. "
+          "When continuing seeding, either enabled stop limit completes the task. Ratio uses uploaded / "
+          "selected bytes; time excludes pause and offline time. Pause and use Edit request to change these "
+          "options.",
+          "每行一个 Tracker 地址，合并后最多 256 个；最多订阅 4 个 HTTP(S) 文本列表。"
+          "留空不添加地址；勾选替换可清空原始列表。私有种子不支持订阅。"
+          "继续做种时，任一已启用的上限达到即完成任务。分享率为上传量 / 所选文件大小；"
+          "时间不包含暂停及离线时间。暂停任务后通过编辑请求修改这些选项。"));
+    policyNote->setWordWrap(true);
+    torrentForm->addRow(policyNote);
+    auto* torrentScroll = new QScrollArea;
+    torrentScroll->setWidgetResizable(true);
+    torrentScroll->setFrameShape(QFrame::NoFrame);
+    torrentScroll->setWidget(torrentTab);
+    const auto torrentIndex = tabs->addTab(torrentScroll, "BT / Magnet");
     auto* ed2kTab = new QWidget;
     auto* ed2kForm = new QFormLayout(ed2kTab);
     ed2kForm->setSpacing(14);
@@ -919,6 +973,13 @@ DownloadSpec AddDownloadDialog::specification() const {
         s.torrent.allFiles = impl_->torrentAll->isChecked();
         s.torrent.seedAfterDownload = impl_->torrentSeed->isChecked();
         s.torrent.uploadLimit = static_cast<std::int64_t>(impl_->torrentUpload->value()) * 1024;
+        s.torrent.trackers = parseTorrentTrackerList(impl_->torrentTrackers->toPlainText().toStdString());
+        s.torrent.trackerSubscriptions =
+            parseTorrentTrackerList(impl_->torrentSubscriptions->toPlainText().toStdString(), true);
+        s.torrent.replaceTrackers = impl_->torrentReplace->isChecked();
+        s.torrent.trackerRefreshMinutes = impl_->torrentRefresh->value();
+        s.torrent.seedRatioPermille = static_cast<int>(std::llround(impl_->torrentSeedRatio->value() * 1000));
+        s.torrent.seedSeconds = impl_->torrentSeedSeconds->value();
         if (s.url == impl_->torrentSource) {
             s.torrent.metadata = impl_->torrentMetadata;
             if (!s.torrent.allFiles)
@@ -1006,6 +1067,14 @@ void AddDownloadDialog::setSpecification(const DownloadSpec& spec) {
     impl_->torrentAll->setChecked(spec.torrent.allFiles);
     impl_->torrentSeed->setChecked(spec.torrent.seedAfterDownload);
     impl_->torrentUpload->setValue(static_cast<int>(spec.torrent.uploadLimit / 1024));
+    impl_->torrentTrackers->setPlainText(
+        QString::fromStdString(formatTorrentTrackerList(spec.torrent.trackers)));
+    impl_->torrentSubscriptions->setPlainText(
+        QString::fromStdString(formatTorrentTrackerList(spec.torrent.trackerSubscriptions)));
+    impl_->torrentReplace->setChecked(spec.torrent.replaceTrackers);
+    impl_->torrentRefresh->setValue(spec.torrent.trackerRefreshMinutes);
+    impl_->torrentSeedRatio->setValue(static_cast<double>(spec.torrent.seedRatioPermille) / 1000);
+    impl_->torrentSeedSeconds->setValue(static_cast<int>(spec.torrent.seedSeconds));
     QStringList headers;
     for (const auto& [name, value] : spec.headers)
         headers << QString::fromStdString(name + ": " + value);

@@ -34,7 +34,8 @@ add_library(maskpilot_infrastructure
     src/security/completion_scanner.cpp
     src/media/media_inventory.cpp
     src/torrent/torrent_engine.cpp
-    src/torrent/torrent_metadata.cpp)
+    src/torrent/torrent_metadata.cpp
+    src/torrent/torrent_tracker_lists.cpp)
 target_include_directories(maskpilot_infrastructure PUBLIC include)
 qt_add_resources(maskpilot_infrastructure "media_scope"
     PREFIX "/maskpilot/media" BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/media"

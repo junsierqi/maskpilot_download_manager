@@ -41,12 +41,12 @@ def main():
             invoke([cli, '--bt-no-discovery', link, str(target), str(data), '--ed2k-source', endpoint])
             assert target.read_bytes() == b'abc'
             with closing(sqlite3.connect(data/'tasks.db')) as db:
-                assert db.execute('PRAGMA user_version').fetchone()[0] == 21
+                assert db.execute('PRAGMA user_version').fetchone()[0] == 22
                 row = db.execute('SELECT kind,state,ed2k_sources FROM tasks').fetchone()
                 assert row == (6, 9, endpoint), row
             assert not list((data/'parts').glob('*/ed2k/identity.json'))
             assert not list(root.glob('*.maskpilot-*.tmp'))
-        print('PASS public CLI, schema21, native routing, final bytes and owned cleanup', flush=True)
+        print('PASS public CLI, schema22, native routing, final bytes and owned cleanup', flush=True)
         with running() as peer, running(Index, peer_port=peer.server_address[1]) as index:
             endpoint = f'127.0.0.1:{index.server_address[1]}'
             invoke([cli, '--bt-no-discovery', link, str(root/'index.bin'), str(root/'index'),

@@ -92,6 +92,7 @@ struct DownloadService::Impl {
         std::int64_t mediaRate = -1;
         bool policyPause = false;
         std::string responseError;
+        std::int64_t lastSavedSeededMilliseconds = 0;
     };
     std::unique_ptr<ITaskRepository> repository;
     TransportFactory factory;
@@ -548,6 +549,7 @@ struct DownloadService::Impl {
         task.bytesPerSecond = event.speed;
         task.resumable = event.resumable;
         task.uploaded = std::max(task.uploaded, event.uploaded);
+        task.seededMilliseconds = std::max(task.seededMilliseconds, event.seededMilliseconds);
         task.uploadSpeed = event.uploadSpeed;
         task.peers = event.peers;
         task.seeds = event.seeds;
@@ -574,8 +576,11 @@ struct DownloadService::Impl {
         if (event.outcome == TransferOutcome::Progress) {
             if (task.state != TaskState::Pausing && task.state != TaskState::Cancelling)
                 task.state = event.phase;
-            if (newlyPublished || scanChanged)
+            auto& savedSeedTime = jobs.at(id)->lastSavedSeededMilliseconds;
+            if (newlyPublished || scanChanged || task.seededMilliseconds - savedSeedTime >= 5000) {
                 save(task); // Seeding can continue indefinitely; publication must survive a crash now.
+                savedSeedTime = task.seededMilliseconds;
+            }
             // Transfer metadata, not progress counters, determines resumable bytes after a crash.
             return;
         }

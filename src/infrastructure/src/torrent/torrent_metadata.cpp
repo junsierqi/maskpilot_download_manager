@@ -505,6 +505,7 @@ ParsedTorrent parse(const DownloadSpec& spec) {
     if (result.params.peers.size() > 256 || result.params.trackers.size() > 256 ||
         result.params.url_seeds.size() > 256)
         throw std::invalid_argument("Torrent contains too many initial peers, trackers or web seeds.");
+    result.description.trackers = result.params.trackers;
     return result;
 }
 TorrentMetadata metadataFrom(const lt::add_torrent_params& params) {
@@ -532,6 +533,10 @@ TorrentMetadata metadataFrom(const lt::add_torrent_params& params) {
 
 namespace maskpilot {
 TransferDescription describeTorrent(const DownloadSpec& spec) {
-    return torrent_internal::parse(spec).description;
+    auto parsed = torrent_internal::parse(spec);
+    if (parsed.params.ti && parsed.params.ti->priv() && !spec.torrent.trackerSubscriptions.empty())
+        throw std::invalid_argument("Private torrents cannot use automatic Tracker subscriptions.");
+    parsed.description.trackers = effectiveTorrentTrackers(spec.torrent, parsed.params.trackers, {});
+    return parsed.description;
 }
 } // namespace maskpilot

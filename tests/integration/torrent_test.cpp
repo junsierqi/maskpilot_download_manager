@@ -1,4 +1,5 @@
 #include "../../src/infrastructure/src/torrent/torrent_internal.h"
+#include "../../src/infrastructure/src/torrent/torrent_tracker_lists.h"
 #include <QCoreApplication>
 #include <QFile>
 #include <QJsonArray>
@@ -35,7 +36,9 @@
 #include <maskpilot/infrastructure/torrent_engine.h>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <random>
+#include <sqlite3.h>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -214,6 +217,85 @@ class LocalTracker {
     }
     std::string url() const { return "http://127.0.0.1:" + std::to_string(port_) + "/announce"; }
     unsigned requests() const { return requests_; }
+};
+
+class LocalTrackerList {
+    boost::asio::io_context context_;
+    Tcp::acceptor acceptor_{context_, {boost::asio::ip::make_address("127.0.0.1"), 0}};
+    unsigned short port_ = acceptor_.local_endpoint().port();
+    std::atomic_bool stopping_{false};
+    std::atomic_uint requests_{0};
+    std::mutex mutex_;
+    std::string body_;
+    int status_ = 200;
+    std::chrono::milliseconds delay_{};
+    std::jthread worker_;
+
+  public:
+    explicit LocalTrackerList(std::string body) : body_(std::move(body)) {
+        worker_ = std::jthread([this] {
+            while (!stopping_) {
+                boost::system::error_code error;
+                Tcp::socket socket(context_);
+                acceptor_.accept(socket, error);
+                if (error || stopping_)
+                    break;
+                socket.non_blocking(true, error);
+                std::string request;
+                std::array<char, 1024> buffer{};
+                const auto deadline = std::chrono::steady_clock::now() + 5s;
+                while (!stopping_ && std::chrono::steady_clock::now() < deadline && request.size() < 16384 &&
+                       request.find("\r\n\r\n") == std::string::npos) {
+                    const auto read = socket.read_some(boost::asio::buffer(buffer), error);
+                    if (!error)
+                        request.append(buffer.data(), read);
+                    else if (error != boost::asio::error::would_block &&
+                             error != boost::asio::error::try_again)
+                        break;
+                    else
+                        std::this_thread::sleep_for(1ms);
+                }
+                if (stopping_)
+                    break;
+                std::string body;
+                int status;
+                std::chrono::milliseconds delay;
+                {
+                    std::lock_guard lock(mutex_);
+                    body = body_;
+                    status = status_;
+                    delay = delay_;
+                }
+                ++requests_;
+                const auto respondAt = std::chrono::steady_clock::now() + delay;
+                while (!stopping_ && std::chrono::steady_clock::now() < respondAt)
+                    std::this_thread::sleep_for(10ms);
+                if (stopping_)
+                    break;
+                const auto response = "HTTP/1.1 " + std::to_string(status) +
+                                      " Fixture\r\nContent-Length: " + std::to_string(body.size()) +
+                                      "\r\nConnection: close\r\n\r\n" + body;
+                socket.non_blocking(false, error);
+                boost::asio::write(socket, boost::asio::buffer(response), error);
+            }
+        });
+    }
+    ~LocalTrackerList() {
+        stopping_ = true;
+        boost::system::error_code error;
+        Tcp::socket wake(context_);
+        wake.connect({boost::asio::ip::make_address("127.0.0.1"), port_}, error);
+        worker_.join();
+        acceptor_.close(error);
+    }
+    void set(std::string body, int status = 200, std::chrono::milliseconds delay = {}) {
+        std::lock_guard lock(mutex_);
+        body_ = std::move(body);
+        status_ = status;
+        delay_ = delay;
+    }
+    unsigned requests() const { return requests_; }
+    std::string url() const { return "http://127.0.0.1:" + std::to_string(port_) + "/trackers.txt"; }
 };
 
 class TorrentFixture {
@@ -1584,6 +1666,7 @@ TEST(TorrentEngine, ActualCliCapturesAndDownloadsLocalTorrentWithoutPublicDiscov
     ASSERT_TRUE(std::filesystem::is_regular_file(cli)) << pathText(cli);
     const auto destination = fixture.temporary.path / "cli-output";
     const auto data = fixture.temporary.path / "cli-state";
+    LocalTrackerList subscription(fixture.tracker->url());
     QProcess process;
     if (qEnvironmentVariable("MASKPILOT_TEST_CLEAN_CLI_ENV") == "1") {
         auto environment = QProcessEnvironment::systemEnvironment();
@@ -1615,7 +1698,10 @@ TEST(TorrentEngine, ActualCliCapturesAndDownloadsLocalTorrentWithoutPublicDiscov
     process.start(QString::fromStdU16String(cli.u16string()),
                   {"--bt-no-discovery", QString::fromStdU16String(source.u16string()),
                    QString::fromStdU16String(destination.u16string()),
-                   QString::fromStdU16String(data.u16string())});
+                   QString::fromStdU16String(data.u16string()), "--replace-trackers",
+                   "--tracker-subscription", QString::fromStdString(subscription.url()),
+                   "--tracker-refresh-minutes", "30", "--seed", "--seed-ratio-permille", "1500",
+                   "--seed-seconds", "1"});
     ASSERT_TRUE(process.waitForStarted(10000)) << process.errorString().toStdString();
     if (!process.waitForFinished(45000)) {
         process.kill();
@@ -1631,6 +1717,13 @@ TEST(TorrentEngine, ActualCliCapturesAndDownloadsLocalTorrentWithoutPublicDiscov
     EXPECT_EQ(persisted[0].state, maskpilot::TaskState::Completed);
     EXPECT_EQ(persisted[0].spec.kind, maskpilot::TransferKind::BitTorrent);
     EXPECT_TRUE(persisted[0].torrentPublished);
+    EXPECT_EQ(subscription.requests(), 1U);
+    EXPECT_EQ(persisted[0].spec.torrent.trackerSubscriptions, (std::vector<std::string>{subscription.url()}));
+    EXPECT_TRUE(persisted[0].spec.torrent.replaceTrackers);
+    EXPECT_EQ(persisted[0].spec.torrent.seedRatioPermille, 1500);
+    EXPECT_EQ(persisted[0].spec.torrent.seedSeconds, 1);
+    EXPECT_EQ(persisted[0].spec.torrent.trackerRefreshMinutes, 30);
+    EXPECT_GE(persisted[0].seededMilliseconds, 1000);
     ASSERT_NE(persisted[0].spec.torrent.metadata, nullptr);
     EXPECT_EQ(*persisted[0].spec.torrent.metadata, *fixture.metadata);
 }
@@ -1659,3 +1752,316 @@ TEST(TorrentEngine, CaptureMetadataRejectsUncAndDeviceSourcesBeforeOpeningThem) 
     EXPECT_TRUE(std::filesystem::is_empty(temporary.path));
 }
 #endif
+
+TEST(TorrentManagement, ManualReplacementUsesOnlyTheSelectedTrackerAndPreservesMetainfo) {
+    TorrentFixture fixture;
+    LocalTracker replacement(fixture.seed->listen_port());
+    auto task = fixture.task(fixture.temporary.path / "manual-tracker");
+    task.spec.torrent.replaceTrackers = true;
+    task.spec.torrent.trackers = {replacement.url()};
+    maskpilot::TransferControl control;
+    const auto result = run(localFactory(), task, fixture.temporary.path / "work" / task.id, control);
+    expectComplete(result);
+    EXPECT_GT(replacement.requests(), 0U);
+    EXPECT_EQ(fixture.tracker->requests(), 0U);
+    ASSERT_NE(result.description, nullptr);
+    EXPECT_EQ(result.description->trackers, task.spec.torrent.trackers);
+    EXPECT_EQ(*task.spec.torrent.metadata, *fixture.metadata);
+    fixture.expectPayload(task.spec.destination);
+}
+
+TEST(TorrentManagement, SubscriptionMagnetHandoffUsesTaskProxyWithoutPersistingFeedTrackersAsOriginals) {
+    for (const auto* kind : {"http", "socks5"}) {
+        SCOPED_TRACE(kind);
+        TorrentFixture fixture;
+        RecordingProxyFixture proxy(kind, "fixture-user", "fixture-secret");
+        LocalTracker replacement(fixture.seed->listen_port());
+        boost::asio::io_context udpContext;
+        Udp::socket udpGuard(udpContext, {boost::asio::ip::make_address("127.0.0.1"), 0});
+        auto tracker = replacement.url();
+        tracker.replace(tracker.find("127.0.0.1"), 9, "proxy-origin.invalid");
+        LocalTrackerList feed(
+            tracker + "\nudp://127.0.0.1:" + std::to_string(udpGuard.local_endpoint().port()) + "/announce");
+        auto subscription = feed.url();
+        subscription.replace(subscription.find("127.0.0.1"), 9, "proxy-origin.invalid");
+        auto task = fixture.task(fixture.temporary.path / "subscription-proxy", true);
+        task.spec.url = trackerOnlyMagnet(fixture);
+        task.spec.proxy = proxy.endpoint();
+        task.spec.proxyUsername = "fixture-user";
+        task.spec.proxyPassword = "fixture-secret";
+        task.spec.torrent.replaceTrackers = true;
+        task.spec.torrent.trackerSubscriptions = {subscription};
+        maskpilot::TransferControl control;
+        const auto result = run(localFactory(), task, fixture.temporary.path / "work" / task.id, control);
+        expectComplete(result);
+        fixture.expectPayload(task.spec.destination);
+        EXPECT_EQ(feed.requests(), 1U);
+        EXPECT_GT(replacement.requests(), 0U);
+        EXPECT_EQ(udpGuard.available(), 0U) << "UDP Trackers must never bypass the selected task proxy.";
+        EXPECT_EQ(fixture.tracker->requests(), 0U);
+        ASSERT_NE(result.metadata, nullptr);
+        auto captured = task.spec;
+        captured.torrent = {};
+        captured.torrent.metadata = result.metadata;
+        const auto original = maskpilot::torrent_internal::parse(captured);
+        EXPECT_EQ(original.params.trackers, (std::vector<std::string>{fixture.tracker->url()}));
+        const auto state = proxy.snapshot();
+        EXPECT_GT(state.value("auth_accepted").toInt(), 0);
+        const auto payloadBytes = std::accumulate(
+            fixture.payload.begin(), fixture.payload.end(), std::size_t{},
+            [](auto total, const auto& entry) { return total + entry.second.size(); });
+        EXPECT_GE(state.value("forwarded_bytes").toDouble(), static_cast<double>(payloadBytes));
+    }
+}
+
+TEST(TorrentManagement, ActiveRefreshRetainsFailedListThenUsesReplacementTrackerForActualBytes) {
+    TorrentFixture fixture;
+    LocalTracker empty(0), replacement(fixture.seed->listen_port());
+    LocalTrackerList feed(empty.url());
+    auto task = fixture.task(fixture.temporary.path / "refresh");
+    task.spec.torrent.replaceTrackers = true;
+    task.spec.torrent.trackerSubscriptions = {feed.url()};
+    task.spec.torrent.trackerRefreshMinutes = 1;
+    bool initial = false, retained = false, replaced = false;
+    const auto began = std::chrono::steady_clock::now();
+    maskpilot::TransferControl control;
+    const auto result = run(
+        localFactory(), task, fixture.temporary.path / "work" / task.id, control,
+        [&](const auto& event) {
+            if (!event.description)
+                return;
+            const auto& description = *event.description;
+            if (!initial && description.trackers == std::vector<std::string>{empty.url()}) {
+                initial = true;
+                feed.set("unavailable", 503);
+            }
+            if (description.trackerStatus.find("refresh failed") != std::string::npos) {
+                EXPECT_EQ(description.trackers, (std::vector<std::string>{empty.url()}));
+                retained = true;
+                feed.set(replacement.url());
+            }
+            if (description.trackers == std::vector<std::string>{replacement.url()})
+                replaced = true;
+        },
+        150s);
+    expectComplete(result);
+    EXPECT_TRUE(initial);
+    EXPECT_TRUE(retained);
+    EXPECT_TRUE(replaced);
+    EXPECT_GE(feed.requests(), 3U);
+    EXPECT_GE(std::chrono::steady_clock::now() - began, 120s);
+    EXPECT_GT(empty.requests(), 0U);
+    EXPECT_GT(replacement.requests(), 0U);
+    EXPECT_EQ(fixture.tracker->requests(), 0U);
+    fixture.expectPayload(task.spec.destination);
+}
+
+TEST(TorrentManagement, InvalidInitialListsPrivateMetadataAndProxyFailureNeverAnnounceOriginals) {
+    TorrentFixture fixture;
+    const std::array<std::string, 4> invalid{std::string(65537, 'x'), "file:///private", "# empty\n",
+                                             "http://user:secret@host.test/a"};
+    for (std::size_t i = 0; i < invalid.size(); ++i) {
+        LocalTrackerList feed(invalid[i]);
+        auto task = fixture.task(fixture.temporary.path / ("invalid-feed-" + std::to_string(i)));
+        task.spec.torrent.trackerSubscriptions = {feed.url()};
+        maskpilot::TransferControl control;
+        const auto result = run(localFactory(), task, fixture.temporary.path / "work" / task.id, control);
+        EXPECT_EQ(result.terminal.outcome, maskpilot::TransferOutcome::Attention) << result.diagnostics();
+        EXPECT_EQ(feed.requests(), 1U);
+        EXPECT_EQ(fixture.tracker->requests(), 0U);
+        EXPECT_FALSE(std::filesystem::exists(task.spec.destination));
+    }
+    LocalTrackerList feed(fixture.tracker->url());
+    auto privateTask = fixture.task(fixture.temporary.path / "private");
+    auto metadata = fixture.metadataEntry;
+    metadata["info"]["private"] = 1;
+    privateTask.spec.torrent.metadata = std::make_shared<const std::vector<char>>(encode(metadata));
+    privateTask.spec.torrent.trackerSubscriptions = {feed.url()};
+    EXPECT_THROW(maskpilot::describeTorrent(privateTask.spec), std::invalid_argument);
+    maskpilot::TransferControl privateControl;
+    const auto refused =
+        run(localFactory(), privateTask, fixture.temporary.path / "work" / privateTask.id, privateControl);
+    EXPECT_EQ(refused.terminal.outcome, maskpilot::TransferOutcome::Attention);
+    EXPECT_EQ(feed.requests(), 0U);
+    auto proxied = fixture.task(fixture.temporary.path / "bad-proxy");
+    proxied.spec.proxy = "http://127.0.0.1:1";
+    proxied.spec.torrent.trackerSubscriptions = {feed.url()};
+    maskpilot::TransferControl proxyControl;
+    const auto failed =
+        run(localFactory(), proxied, fixture.temporary.path / "work" / proxied.id, proxyControl);
+    EXPECT_EQ(failed.terminal.outcome, maskpilot::TransferOutcome::Attention);
+    EXPECT_EQ(feed.requests(), 0U);
+    EXPECT_EQ(fixture.tracker->requests(), 0U);
+}
+
+TEST(TorrentManagement, SlowSubscriptionPauseCancelsIoBeforeAnyTrackerOrPayload) {
+    TorrentFixture fixture;
+    LocalTrackerList feed(fixture.tracker->url());
+    feed.set(fixture.tracker->url(), 200, 10s);
+    auto task = fixture.task(fixture.temporary.path / "slow-feed");
+    task.spec.torrent.trackerSubscriptions = {feed.url()};
+    maskpilot::TransferControl control;
+    std::jthread interrupt([&](std::stop_token stop) {
+        while (!stop.stop_requested() && feed.requests() == 0)
+            std::this_thread::sleep_for(10ms);
+        if (!stop.stop_requested())
+            control.pause = true;
+    });
+    const auto began = std::chrono::steady_clock::now();
+    const auto result = run(localFactory(), task, fixture.temporary.path / "work" / task.id, control);
+    interrupt.request_stop();
+    EXPECT_EQ(result.terminal.outcome, maskpilot::TransferOutcome::Paused) << result.diagnostics();
+    EXPECT_LT(std::chrono::steady_clock::now() - began, 2s);
+    EXPECT_EQ(fixture.tracker->requests(), 0U);
+    EXPECT_FALSE(std::filesystem::exists(task.spec.destination));
+}
+
+TEST(TorrentManagement, ActualUploadedPayloadReachesRatioAndClosesSeedWithoutDeletingPublishedFiles) {
+    TorrentFixture fixture;
+    const auto port = availableTcpAndUdpPort();
+    auto factory = maskpilot::makeTorrentTransferFactory({false, "127.0.0.1:" + std::to_string(port)});
+    auto task = fixture.task(fixture.temporary.path / "ratio-seed");
+    task.spec.torrent.seedAfterDownload = true;
+    task.spec.torrent.seedRatioPermille = 10;
+    maskpilot::TransferControl control;
+    control.uploadLimit = 64 * 1024;
+    std::unique_ptr<lt::session> receiver;
+    lt::torrent_handle handle;
+    const auto result = run(
+        factory, task, fixture.temporary.path / "work" / task.id, control,
+        [&](const auto& event) {
+            if (receiver || event.phase != maskpilot::TaskState::Seeding)
+                return;
+            auto settings = lt::session_params(isolatedSettings({}, "127.0.0.2"));
+            settings.extensions.clear();
+            receiver = std::make_unique<lt::session>(std::move(settings));
+            auto params = lt::load_torrent_buffer(
+                lt::span<char const>(fixture.metadata->data(), fixture.metadata->size()));
+            params.trackers.clear();
+            params.tracker_tiers.clear();
+            params.url_seeds.clear();
+            params.peers = {{boost::asio::ip::make_address("127.0.0.1"), port}};
+            params.save_path = pathText(fixture.temporary.path / "ratio-receiver");
+            params.flags &= ~(lt::torrent_flags::auto_managed | lt::torrent_flags::paused);
+            handle = receiver->add_torrent(params);
+        },
+        60s);
+    expectComplete(result);
+    ASSERT_NE(receiver, nullptr);
+    const auto selected =
+        std::accumulate(fixture.payload.begin(), fixture.payload.end(), std::int64_t{},
+                        [](auto total, const auto& entry) { return total + entry.second.size(); });
+    EXPECT_GE(result.terminal.uploaded, (selected * 10 + 999) / 1000);
+    EXPECT_GT(result.terminal.seededMilliseconds, 0);
+    EXPECT_TRUE(waitUntil([&] { return handle.status().num_peers == 0; }, 5s));
+    EXPECT_TRUE(result.terminal.torrentPublished);
+    fixture.expectPayload(task.spec.destination);
+    factory()->discard(task, fixture.temporary.path / "work" / task.id);
+    fixture.expectPayload(task.spec.destination);
+}
+
+TEST(TorrentManagement, ActiveSeedTimePersistsAcrossNormalPauseAndServiceReopenAndCompletesAtLimit) {
+    TorrentFixture fixture;
+    const auto database = fixture.temporary.path / "service" / "tasks.db";
+    const auto work = fixture.temporary.path / "service" / "work";
+    auto task = fixture.task(fixture.temporary.path / "timed-seed");
+    task.spec.torrent.seedAfterDownload = true;
+    task.spec.torrent.seedSeconds = 3;
+    std::string id;
+    std::int64_t pausedTime = 0;
+    {
+        maskpilot::DownloadService service(maskpilot::makeSqliteRepository(database), localFactory(), work);
+        id = service.add(task.spec).get();
+        ASSERT_TRUE(waitUntil([&] { return service.snapshot()[0].seededMilliseconds >= 1000; }, 30s));
+        service.pause(id);
+        ASSERT_TRUE(
+            waitUntil([&] { return service.snapshot()[0].state == maskpilot::TaskState::Paused; }, 5s));
+        pausedTime = service.snapshot()[0].seededMilliseconds;
+        EXPECT_GE(pausedTime, 1000);
+        EXPECT_LT(pausedTime, 3000);
+    }
+    std::this_thread::sleep_for(200ms);
+    {
+        maskpilot::DownloadService service(maskpilot::makeSqliteRepository(database), localFactory(), work);
+        ASSERT_EQ(service.snapshot()[0].seededMilliseconds, pausedTime);
+        service.resume(id);
+        ASSERT_TRUE(waitUntil([&] { return maskpilot::isTerminal(service.snapshot()[0].state); }, 15s));
+        const auto final = service.snapshot()[0];
+        EXPECT_EQ(final.state, maskpilot::TaskState::Completed) << final.error;
+        EXPECT_GE(final.seededMilliseconds, 3000);
+        EXPECT_LT(final.seededMilliseconds, 4000);
+        EXPECT_TRUE(final.torrentPublished);
+    }
+    const auto durable = maskpilot::makeSqliteRepository(database)->load();
+    ASSERT_EQ(durable.size(), 1U);
+    EXPECT_GE(durable[0].seededMilliseconds, 3000);
+    fixture.expectPayload(task.spec.destination);
+}
+
+TEST(TorrentManagement, Schema21BackupPreservesOriginalMetainfoAndStrictPolicyRoundTrips) {
+    TorrentFixture fixture;
+    const auto database = fixture.temporary.path / "tasks.db";
+    auto task = fixture.task(fixture.temporary.path / "paused");
+    task.state = maskpilot::TaskState::Paused;
+    {
+        auto repository = maskpilot::makeSqliteRepository(database);
+        repository->save(task);
+    }
+    sqlite3* raw = nullptr;
+    ASSERT_EQ(sqlite3_open(database.string().c_str(), &raw), SQLITE_OK);
+    const auto sql = "ALTER TABLE tasks DROP COLUMN bt_trackers;"
+                     "ALTER TABLE tasks DROP COLUMN bt_tracker_subscriptions;"
+                     "ALTER TABLE tasks DROP COLUMN bt_replace_trackers;"
+                     "ALTER TABLE tasks DROP COLUMN bt_tracker_refresh_minutes;"
+                     "ALTER TABLE tasks DROP COLUMN bt_seed_ratio_permille;"
+                     "ALTER TABLE tasks DROP COLUMN bt_seed_seconds;"
+                     "ALTER TABLE tasks DROP COLUMN bt_seed_milliseconds; PRAGMA user_version=21;";
+    ASSERT_EQ(sqlite3_exec(raw, sql, nullptr, nullptr, nullptr), SQLITE_OK);
+    ASSERT_EQ(sqlite3_close(raw), SQLITE_OK);
+    {
+        auto repository = maskpilot::makeSqliteRepository(database);
+        const auto original = repository->load();
+        ASSERT_EQ(original.size(), 1U);
+        ASSERT_NE(original[0].spec.torrent.metadata, nullptr);
+        EXPECT_EQ(*original[0].spec.torrent.metadata, *fixture.metadata);
+        EXPECT_TRUE(original[0].spec.torrent.trackers.empty());
+        EXPECT_EQ(original[0].seededMilliseconds, 0);
+        task.spec.torrent.trackers = {fixture.tracker->url()};
+        task.spec.torrent.trackerSubscriptions = {"https://lists.example/trackers.txt"};
+        task.spec.torrent.replaceTrackers = true;
+        task.spec.torrent.trackerRefreshMinutes = 15;
+        task.spec.torrent.seedRatioPermille = 1250;
+        task.spec.torrent.seedSeconds = 3600;
+        task.seededMilliseconds = 1234;
+        repository->save(task);
+        auto invalid = task;
+        invalid.seededMilliseconds = -1;
+        EXPECT_THROW(repository->save(invalid), std::invalid_argument);
+    }
+    const auto restored = maskpilot::makeSqliteRepository(database)->load();
+    ASSERT_EQ(restored.size(), 1U);
+    EXPECT_EQ(restored[0].spec.torrent.trackers, task.spec.torrent.trackers);
+    EXPECT_EQ(restored[0].spec.torrent.trackerSubscriptions, task.spec.torrent.trackerSubscriptions);
+    EXPECT_EQ(restored[0].spec.torrent.seedRatioPermille, 1250);
+    EXPECT_EQ(restored[0].spec.torrent.seedSeconds, 3600);
+    EXPECT_EQ(restored[0].seededMilliseconds, 1234);
+    bool backup = false;
+    for (const auto& entry : std::filesystem::directory_iterator(fixture.temporary.path))
+        if (entry.path().filename().string().find(".before-v22-") != std::string::npos) {
+            backup = true;
+            ASSERT_EQ(sqlite3_open(entry.path().string().c_str(), &raw), SQLITE_OK);
+            sqlite3_stmt* version = nullptr;
+            ASSERT_EQ(sqlite3_prepare_v2(raw, "PRAGMA user_version", -1, &version, nullptr), SQLITE_OK);
+            ASSERT_EQ(sqlite3_step(version), SQLITE_ROW);
+            EXPECT_EQ(sqlite3_column_int(version, 0), 21);
+            sqlite3_finalize(version);
+            sqlite3_close(raw);
+        }
+    EXPECT_TRUE(backup);
+    ASSERT_EQ(sqlite3_open(database.string().c_str(), &raw), SQLITE_OK);
+    ASSERT_EQ(
+        sqlite3_exec(raw, "UPDATE tasks SET bt_seed_ratio_permille=4294967296", nullptr, nullptr, nullptr),
+        SQLITE_OK);
+    sqlite3_close(raw);
+    EXPECT_THROW(maskpilot::makeSqliteRepository(database)->load(), std::exception);
+}
