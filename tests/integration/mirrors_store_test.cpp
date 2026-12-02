@@ -20,9 +20,16 @@ TEST(MirrorsStorage, MigratesVersion22WithBackupAndRoundTripsVerifiedIdentity) {
     sqlite3* raw = nullptr;
     ASSERT_EQ(sqlite3_open(path.string().c_str(), &raw), SQLITE_OK);
     std::unique_ptr<sqlite3, decltype(&sqlite3_close)> database(raw, sqlite3_close);
-    ASSERT_EQ(sqlite3_exec(raw, "ALTER TABLE tasks DROP COLUMN mirror_options; PRAGMA user_version=22;",
-                           nullptr, nullptr, nullptr),
-              SQLITE_OK);
+    ASSERT_EQ(
+        sqlite3_exec(
+            raw,
+            "ALTER TABLE tasks DROP COLUMN mirror_options; "
+            "ALTER TABLE tasks RENAME COLUMN live_format TO live_format_future; "
+            "ALTER TABLE tasks ADD COLUMN live_format INTEGER NOT NULL DEFAULT 0 CHECK(live_format IN(0,1)); "
+            "UPDATE tasks SET live_format=live_format_future; "
+            "ALTER TABLE tasks DROP COLUMN live_format_future; PRAGMA user_version=22;",
+            nullptr, nullptr, nullptr),
+        SQLITE_OK);
     database.reset();
     auto repository = makeSqliteRepository(path);
     const auto initial = repository->load();

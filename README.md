@@ -57,9 +57,9 @@ This covers the recorded resource and route, not arbitrary-source availability.
 
 ### Live recording
 
-In a new download, choose a direct HLS or HTTP-FLV URL on the live tab. HLS produces `.ts`; HTTP-FLV produces `.flv`. Ordinary TS/FLV and non-DRM AES-128 TS need no helper. fMP4, discontinuities, and aligned separate audio require a trusted local processor under Media access. Defaults: 1 hour/1 GiB; bounds: 1 second–48 hours and 1 MiB–1 TiB. Finish/save an active recording from its context menu, or let the source end/a limit stop it. Only complete segments/FLV tags are saved, without transcoding.
+In a new download, choose a direct HLS, HTTP-FLV or clear fMP4 DASH URL on the live tab. HLS produces `.ts`, HTTP-FLV `.flv`, and DASH `.mp4` using the trusted local processor. Ordinary TS/FLV and non-DRM AES-128 TS need no helper. fMP4, discontinuities, and aligned separate audio require a trusted local processor under Media access. Defaults: 1 hour/1 GiB; bounds: 1 second–48 hours and 1 MiB–1 TiB. Finish/save an active recording from its context menu, or let the source end/a limit stop it. Only complete segments/FLV tags are saved, without transcoding.
 
-Pause, cancellation, network errors, missing segments, or unsupported formats do not publish a final file. Resume records the current feed afresh, without joining old cache or recovering missed content. HLS starts at up to the last three segments and deduplicates by sequence. Each track retains at most 8192 complete segments, then finishes/saves. MPEG-TS, AES-128 CBC key rotation/explicit or sequence IVs, exact byte ranges, initialization maps/fMP4, discontinuities, and separate audio aligned by sequence/duration/discontinuity/PROGRAM-DATE-TIME are supported. Low-latency HLS falls back to complete segments; partial, delta/skip, DRM, SAMPLE-AES, and unaligned audio are rejected. DASH live, RTMP, and webpage live extraction remain unsupported.
+Pause, cancellation, network errors, missing segments, or unsupported formats do not publish a final file. Resume records the current feed afresh, without joining old cache or recovering missed content. HLS starts at up to the last three segments and deduplicates by sequence. Each track retains at most 8192 complete segments, then finishes/saves. MPEG-TS, AES-128 CBC key rotation/explicit or sequence IVs, exact byte ranges, initialization maps/fMP4, discontinuities, and separate audio aligned by sequence/duration/discontinuity/PROGRAM-DATE-TIME are supported. Low-latency HLS falls back to complete segments; partial, delta/skip, DRM, SAMPLE-AES, and unaligned audio are rejected. RTMP, webpage live extraction and advanced DASH profiles described below remain unsupported.
 
 Redirects, playlists, keys, and segments stay on the initial protocol/host/effective port by default. Explicitly authorize additional origins under Media access; each has separate login material and never inherits another origin's credentials. Advanced Cookie/Authorization values remain in memory and need reentry after restart. Selected proxy, dynamic throttling, native-payload budget, final digest, pre-publication scan, and no-replace publication apply. Budget exhaustion causes policy waiting; later recording starts afresh and consumed bytes are not refunded. Metering includes media bytes that never form a final complete unit, excluding playlists/network framing.
 
@@ -406,3 +406,17 @@ maskpilot_cli https://primary.example/file.bin D:/Downloads/file.bin D:/Download
 ```
 
 Preview downloads only bounded metadata, not file payloads. Supported XML is UTF-8 Metalink v4 and legacy v3, up to 4 MiB/1000 files, with safe relative paths. HTTPS sources are preferred exclusively when present. HTTP response-header discovery, signatures, FTP/P2P mirrors, recursive metadata and cross-mirror striped ranges are outside this implementation. A digest verifies declared file identity; it does not authenticate the publisher.
+
+## DASH live recording
+
+Select DASH on the Live recording tab and a trusted local processor under Media access, or use:
+
+```powershell
+maskpilot_cli https://media.example/live.mpd D:/Downloads/record.mp4 D:/Downloads/state --live-dash --live-muxer C:/Tools/ffmpeg.exe --live-duration 3600 --live-max-bytes 1073741824
+```
+
+The native engine refreshes bounded MPDs and downloads complete clear fMP4 units. Supported addressing includes inherited BaseURL/SegmentTemplate, Number/Time templates, SegmentTimeline (including bounded negative repeats), fixed durations and SegmentList/exact ranges. It selects stable initial representations, keeps aligned audio, and packages only owned local files into MP4. Origin approvals, login, proxy, rates, native received-byte quotas, finish/pause/cancel and scan/no-overwrite gates remain shared with other live tasks. Dynamic capture starts at up to the last three available main units; restart records the current stream anew. Keep the system clock accurate.
+
+Limits: UTF-8 MPD: 1 MiB,20,000 nodes, depth 64, 128 representations, 8192 units per track, initialization 4 MiB, unit 32 MiB and aligned group 64 MiB. Audio must cover the video window within one 50 ms packet boundary tolerance. AVC/HEVC/AV1/MPEG4 and AAC/Opus MP4 families depend on the selected processor. WebM, DRM, partial/offset availability, SegmentBase/SIDX, MPD patches/XLink, changing/multiple periods, track resets/gaps and missing/unaligned audio are refused. Local processing retains its five-minute/output/diagnostic bounds.
+
+Schema 24 backs up the original database before widening the live-format field. Older binaries reject the newer schema; use the original backup for an intentional data rollback rather than editing version numbers.

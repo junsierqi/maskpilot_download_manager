@@ -88,14 +88,16 @@ std::string validateSpec(const DownloadSpec& spec) {
             return "Live recording requires an HTTP or HTTPS stream.";
         if (spec.audioOnly || spec.mediaSelection.mode != MediaSelectionMode::Automatic ||
             spec.mediaSelection.container != MediaContainer::Automatic)
-            return "Live recording uses the original TS or FLV container, without media format selection.";
+            return "Live recording uses its selected stream container, without media format selection.";
         auto extension = spec.destination.extension().native();
         std::transform(extension.begin(), extension.end(), extension.begin(), [](auto c) {
             return c >= 'A' && c <= 'Z' ? static_cast<decltype(c)>(c + ('a' - 'A')) : c;
         });
-        const auto expected = std::filesystem::path(spec.live.format == LiveFormat::HlsTs ? ".ts" : ".flv");
+        const auto expected = std::filesystem::path(spec.live.format == LiveFormat::HlsTs  ? ".ts"
+                                                    : spec.live.format == LiveFormat::Dash ? ".mp4"
+                                                                                           : ".flv");
         if (extension != expected.native())
-            return "Choose a .ts destination for HLS or .flv for HTTP-FLV recording.";
+            return "Choose .ts for HLS, .flv for HTTP-FLV or .mp4 for DASH recording.";
     } else if (spec.live != LiveRecordingOptions{})
         return "Live options require live recording mode.";
     if (auto error = validateHttpRequest(spec.httpRequest); !error.empty())

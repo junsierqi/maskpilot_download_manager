@@ -343,7 +343,7 @@ DecodedTaskList decodeTaskList(const QByteArray& bytes,
             if (!live.contains("format") || !live.contains("durationSeconds") || !live.contains("maxBytes"))
                 invalid();
             spec.kind = TransferKind::Live;
-            spec.live.format = static_cast<LiveFormat>(integer(live, "format", -1, 0, 1));
+            spec.live.format = static_cast<LiveFormat>(integer(live, "format", -1, 0, 2));
             spec.live.durationSeconds = integer(live, "durationSeconds", 0, 1, 172800);
             const auto n = live["maxBytes"].toDouble(-1);
             if (!live["maxBytes"].isDouble() || !std::isfinite(n) || std::floor(n) != n || n < 1048576 ||

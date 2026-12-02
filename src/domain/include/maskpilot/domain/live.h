@@ -3,7 +3,7 @@
 #include <string>
 
 namespace maskpilot {
-enum class LiveFormat { HlsTs, Flv };
+enum class LiveFormat { HlsTs, Flv, Dash };
 struct LiveRecordingOptions {
     LiveFormat format = LiveFormat::HlsTs;
     int durationSeconds = 3600;

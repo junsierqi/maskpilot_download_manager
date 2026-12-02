@@ -14,6 +14,8 @@ brew_prefix=$(brew --prefix)
 qt_root=${QT_ROOT_DIR:?The selected official Qt SDK is required}
 export PATH="$PWD/out/python-macos/bin:$brew_prefix/bin:$qt_root/bin:$PATH"
 export PKG_CONFIG_PATH="$(brew --prefix curl)/lib/pkgconfig:$(brew --prefix libxml2)/lib/pkgconfig:$(brew --prefix sqlite)/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig"
+media_muxer=$(bash scripts/prepare-test-media-macos.sh)
+test -x "$media_muxer"
 mkdir -p out/qa
 {
   sw_vers
@@ -29,7 +31,7 @@ cmake --preset macos-clang-release -B "$build" \
   "-DCMAKE_PREFIX_PATH=$qt_root;$(brew --prefix curl);$(brew --prefix libxml2);$(brew --prefix sqlite);$(brew --prefix googletest);$(brew --prefix boost)" \
   "-DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" \
   "-DPython3_EXECUTABLE=$(command -v "$python")" \
-  -DMASKPILOT_TEST_MEDIA_PARSER:FILEPATH= -DMASKPILOT_TEST_MEDIA_MUXER:FILEPATH=
+  -DMASKPILOT_TEST_MEDIA_PARSER:FILEPATH= "-DMASKPILOT_TEST_MEDIA_MUXER:FILEPATH=$media_muxer"
 cmake --build "$build" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
 npm --prefix browser_extension ci --ignore-scripts
 npm --prefix browser_extension test
@@ -40,7 +42,7 @@ export MASKPILOT_TEST_HTTP_CLIENT="$(brew --prefix curl)/bin/curl"
 export DYLD_LIBRARY_PATH="$(brew --prefix openssl@3)/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
 # Native cases include domain/UI/storage/torrent/scanner/crypto. Optional full
 # media-component/live-video/browser-install/packaging acceptance is separate.
-selection='^[A-Z]|macos_platform_product_path|local_http_product_path|ftp_product_path|sftp_product_path|http_post_product_path|native_payload_budget_product_path|completion_scan_product_path|bounded_http_product_path|http_response_metadata_product_path|site_project_product_path|site_project_qt_product_path|native_bridge_product_path|scoped_native_bridge_product_path|desktop_startup_failure_product_path|browser_recovery_product_path|adaptive_http_product_path|ed2k_peer_product_path|ed2k_product_path|kad_product_path|metalink_product_path|macos_ci_fixture'
+selection='^[A-Z]|macos_platform_product_path|local_http_product_path|ftp_product_path|sftp_product_path|http_post_product_path|native_payload_budget_product_path|completion_scan_product_path|bounded_http_product_path|http_response_metadata_product_path|site_project_product_path|site_project_qt_product_path|native_bridge_product_path|scoped_native_bridge_product_path|desktop_startup_failure_product_path|browser_recovery_product_path|adaptive_http_product_path|ed2k_peer_product_path|ed2k_product_path|kad_product_path|metalink_product_path|dash_live_product_path|macos_ci_fixture'
 # Catch known native prerequisites early; successful qualification still runs
 # the complete selection below with every original assertion and timeout.
 preflight='^(native_bridge_product_path|DownloadContexts\.ActualHttpAndSocksRoutesCarryOnlyTheirOwnedOriginGrants|TorrentProxy\.PeerOnlyHttpMagnetReportsRejectedTunnelsWithoutBypassingTheProxy|TorrentEngine\.PublishedSeedingUploadsWithLimitAndPausesWithoutRemovingFiles|macos_platform_product_path|bounded_http_product_path)$'

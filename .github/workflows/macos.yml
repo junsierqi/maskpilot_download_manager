@@ -80,6 +80,10 @@ jobs:
         run: |
           python -m venv out/python-macos
           out/python-macos/bin/python -m pip install -r tests/requirements.txt
+      - uses: actions/cache@v4
+        with:
+          path: out/test-media-macos
+          key: test-media-macos-${{ matrix.arch }}-${{ hashFiles('scripts/prepare-test-media-macos.sh') }}
       - name: Build every target and qualify native paths
         shell: bash
         run: |
@@ -96,6 +100,8 @@ jobs:
           path: |
             out/qa/macos-*.txt
             out/qa/macos-ci.log
+            out/qa/test-media-macos-build.log
+            out/qa/test-media-macos-version.txt
             out/qa/macos-*-unpackaged.tar.gz
             out/build/macos-clang-release/Testing/Temporary/*.log
             out/build/macos-clang-release/CMakeFiles/CMakeConfigureLog.yaml

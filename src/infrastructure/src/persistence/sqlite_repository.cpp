@@ -12,6 +12,14 @@
 
 namespace maskpilot {
 namespace {
+// Canonical projection decouples field identities from ALTER TABLE column order.
+constexpr auto taskColumns =
+    R"sql(id,url,destination,category,referrer,user_agent,proxy,expected_sha256,connections,priority,max_retries,
+speed_limit,scheduled_at,stop_at,state,downloaded,total,created_at,updated_at,retries,resumable,error,
+media,audio_only,media_format,media_downloader,media_muxer,ftp_tls,ftp_active,ftp_ca,kind,bt_all,bt_selection,
+bt_seed,bt_upload_limit,bt_metadata,bt_published,bt_uploaded,proxy_auth_required,owner_id,request_id,
+context_revision,proxy_credential_ref,origin_auth_required,request_name,queue_id,run_intent,
+media_selection_mode,media_primary_format,media_audio_format,media_container,max_stored_bytes,same_origin_redirect_only,response_url,response_content_type,project_id,project_revision,scan_required,scan_state,scan_at,http_method,post_content_type,sftp_authentication,sftp_host_key_sha256,sftp_private_key,live_format,live_duration,live_max_bytes,media_origins,ed2k_servers,ed2k_sources,ed2k_kad_nodes,bt_trackers,bt_tracker_subscriptions,bt_replace_trackers,bt_tracker_refresh_minutes,bt_seed_ratio_permille,bt_seed_seconds,bt_seed_milliseconds,mirror_options)sql";
 std::string utf8(const std::filesystem::path& path) {
     auto s = path.u8string();
     return {s.begin(), s.end()};
@@ -276,12 +284,12 @@ class Backend {
             int schemaVersion = 0;
             {
                 Statement version(db_, "PRAGMA user_version");
-                if (sqlite3_step(version.value) != SQLITE_ROW || sqlite3_column_int(version.value, 0) > 23 ||
+                if (sqlite3_step(version.value) != SQLITE_ROW || sqlite3_column_int(version.value, 0) > 24 ||
                     sqlite3_column_int(version.value, 0) < 0)
                     throw std::runtime_error("Database was created by a newer version.");
                 schemaVersion = sqlite3_column_int(version.value, 0);
             }
-            if (schemaVersion > 0 && schemaVersion < 23) {
+            if (schemaVersion > 0 && schemaVersion < 24) {
                 auto backupPath = path;
                 backupPath += L".before-v" + std::to_wstring(schemaVersion + 1) + L"-" +
                               std::filesystem::path(newTaskId()).wstring() + L".db";
@@ -496,6 +504,12 @@ COMMIT;)sql");
                     "BEGIN IMMEDIATE; ALTER TABLE tasks ADD COLUMN mirror_options TEXT NOT NULL DEFAULT ''; "
                     "PRAGMA user_version=23; COMMIT;");
 
+            if (schemaVersion < 24)
+                execute("BEGIN IMMEDIATE; ALTER TABLE tasks RENAME COLUMN live_format TO live_format_legacy; "
+                        "ALTER TABLE tasks ADD COLUMN live_format INTEGER NOT NULL DEFAULT 0 "
+                        "CHECK(live_format IN(0,1,2)); "
+                        "UPDATE tasks SET live_format=live_format_legacy; "
+                        "ALTER TABLE tasks DROP COLUMN live_format_legacy; PRAGMA user_version=24; COMMIT;");
             Statement installation(
                 db_, "INSERT OR IGNORE INTO store_metadata(key,value) VALUES('installation_id',?)");
             installation.text(1, newTaskId());
@@ -513,7 +527,8 @@ COMMIT;)sql");
     }
     std::vector<Task> load() {
         std::lock_guard lock(mutex_);
-        Statement q(db_, "SELECT * FROM tasks ORDER BY created_at,id");
+        Statement q(db_,
+                    (std::string("SELECT ") + taskColumns + " FROM tasks ORDER BY created_at,id").c_str());
         std::vector<Task> result;
         auto text = [&](int col) {
             const auto* p = sqlite3_column_text(q.value, col);
@@ -646,7 +661,7 @@ COMMIT;)sql");
                     throw std::runtime_error("Saved live fields have invalid types.");
             const auto liveFormat = sqlite3_column_int64(q.value, 65);
             const auto liveDuration = sqlite3_column_int64(q.value, 66);
-            if (liveFormat < 0 || liveFormat > 1 || liveDuration < 1 || liveDuration > 172800)
+            if (liveFormat < 0 || liveFormat > 2 || liveDuration < 1 || liveDuration > 172800)
                 throw std::runtime_error("Saved live fields are outside their bounds.");
             t.spec.live.format = static_cast<LiveFormat>(liveFormat);
             t.spec.live.durationSeconds = static_cast<int>(liveDuration);
@@ -714,13 +729,7 @@ COMMIT;)sql");
             throw std::invalid_argument("Invalid persistent media selection.");
         if (!queueExists(t.queueId))
             throw std::invalid_argument("Task download queue is unavailable.");
-        Statement q(db_, R"sql(INSERT INTO tasks(
-id,url,destination,category,referrer,user_agent,proxy,expected_sha256,connections,priority,max_retries,
-speed_limit,scheduled_at,stop_at,state,downloaded,total,created_at,updated_at,retries,resumable,error,
-media,audio_only,media_format,media_downloader,media_muxer,ftp_tls,ftp_active,ftp_ca,kind,bt_all,bt_selection,
-bt_seed,bt_upload_limit,bt_metadata,bt_published,bt_uploaded,proxy_auth_required,owner_id,request_id,
-context_revision,proxy_credential_ref,origin_auth_required,request_name,queue_id,run_intent,
-media_selection_mode,media_primary_format,media_audio_format,media_container,max_stored_bytes,same_origin_redirect_only,response_url,response_content_type,project_id,project_revision,scan_required,scan_state,scan_at,http_method,post_content_type,sftp_authentication,sftp_host_key_sha256,sftp_private_key,live_format,live_duration,live_max_bytes,media_origins,ed2k_servers,ed2k_sources,ed2k_kad_nodes,bt_trackers,bt_tracker_subscriptions,bt_replace_trackers,bt_tracker_refresh_minutes,bt_seed_ratio_permille,bt_seed_seconds,bt_seed_milliseconds,mirror_options)
+        Statement q(db_, (std::string("INSERT INTO tasks(") + taskColumns + R"sql()
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(id) DO UPDATE SET
 url=excluded.url,destination=excluded.destination,category=excluded.category,referrer=excluded.referrer,
@@ -748,7 +757,8 @@ sftp_private_key=excluded.sftp_private_key,live_format=excluded.live_format,
 live_duration=excluded.live_duration,live_max_bytes=excluded.live_max_bytes,media_origins=excluded.media_origins,
 ed2k_servers=excluded.ed2k_servers,ed2k_sources=excluded.ed2k_sources,ed2k_kad_nodes=excluded.ed2k_kad_nodes,
 bt_trackers=excluded.bt_trackers,bt_tracker_subscriptions=excluded.bt_tracker_subscriptions,bt_replace_trackers=excluded.bt_replace_trackers,bt_tracker_refresh_minutes=excluded.bt_tracker_refresh_minutes,bt_seed_ratio_permille=excluded.bt_seed_ratio_permille,bt_seed_seconds=excluded.bt_seed_seconds,bt_seed_milliseconds=excluded.bt_seed_milliseconds,mirror_options=excluded.mirror_options
-WHERE tasks.owner_id=excluded.owner_id AND tasks.project_id=excluded.project_id AND tasks.project_revision=excluded.project_revision)sql");
+WHERE tasks.owner_id=excluded.owner_id AND tasks.project_id=excluded.project_id AND tasks.project_revision=excluded.project_revision)sql")
+                             .c_str());
         q.text(1, t.id);
         q.text(2, t.spec.url);
         q.text(3, utf8(t.spec.destination));

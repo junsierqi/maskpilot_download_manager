@@ -1,5 +1,6 @@
 #include "live_assembly.h"
 #include "../process/owned_process.h"
+#include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcessEnvironment>
@@ -118,7 +119,7 @@ void requireMuxer(const std::filesystem::path& program) {
     if (program.empty() || !program.is_absolute() || !file.isFile() || !file.isExecutable() ||
         path(program).startsWith("//") || path(program).startsWith("\\\\"))
         throw std::runtime_error(
-            "This HLS stream needs a trusted local media processor. Select it in Media access.");
+            "This stream needs a trusted local media processor. Select it in Media access.");
 }
 Assembly::Assembly(const std::filesystem::path& work) : directory_(workspace(work)) {
     if (!directory_.isValid())
@@ -145,9 +146,16 @@ void Assembly::append(int track, const MediaSegment& segment, const QByteArray& 
     mux_ |= track == 1 || segment.initialization != nullptr ||
             (!entries.empty() && entries.back().discontinuity != segment.discontinuity);
     const auto extension = segment.initialization ? ".m4s" : (bytes.startsWith('G') ? ".ts" : ".aac");
-    entries.push_back({save(bytes, extension),
-                       initialization.isEmpty() ? QString{} : save(initialization, ".mp4"), segment.duration,
-                       segment.discontinuity});
+    QString initializationFile;
+    if (!initialization.isEmpty()) {
+        const auto digest = QCryptographicHash::hash(initialization, QCryptographicHash::Sha256);
+        auto found = initializationFiles_.find(digest);
+        if (found == initializationFiles_.end())
+            found = initializationFiles_.emplace(digest, save(initialization, ".mp4")).first;
+        initializationFile = found->second;
+    }
+    entries.push_back({save(bytes, extension), initializationFile, segment.duration, segment.discontinuity,
+                       segment.programTimeMs});
 }
 QString Assembly::playlist(int track) {
     const auto& entries = tracks_[track];
@@ -187,17 +195,24 @@ std::filesystem::path Assembly::mux(const DownloadSpec& spec, TransferControl& c
         QProcess process;
         ~Child() { group.stop(process); }
     } child;
-    const auto output = directory_.filePath("recording.ts");
+    const bool dash = spec.live.format == LiveFormat::Dash;
+    const auto output = directory_.filePath(dash ? "recording.mp4" : "recording.ts");
     QStringList arguments{"-hide_banner", "-loglevel", "error", "-nostdin", "-n"};
     const int count = tracks_[1].empty() ? 1 : 2;
-    for (int track = 0; track < count; ++track)
+    for (int track = 0; track < count; ++track) {
+        if (dash && track == 1 && tracks_[0].front().programTimeMs && tracks_[1].front().programTimeMs)
+            arguments << "-itsoffset"
+                      << QString::number(
+                             (*tracks_[1].front().programTimeMs - *tracks_[0].front().programTimeMs) / 1000.0,
+                             'f', 6);
         arguments << "-protocol_whitelist" << "file,pipe" << "-format_whitelist" << "hls,mov,mpegts,aac"
                   << "-allowed_extensions" << "ts,m4s,mp4,aac" << "-i" << playlist(track);
+    }
     if (count == 2)
         arguments << "-map" << "0:v:0" << "-map" << "1:a:0" << "-shortest";
     else
         arguments << "-map" << "0:v:0?" << "-map" << "0:a:0?";
-    arguments << "-c" << "copy" << "-f" << "mpegts" << output;
+    arguments << "-c" << "copy" << "-f" << (dash ? "mp4" : "mpegts") << output;
     QProcessEnvironment environment;
     const auto inherited = QProcessEnvironment::systemEnvironment();
     for (const auto* key :

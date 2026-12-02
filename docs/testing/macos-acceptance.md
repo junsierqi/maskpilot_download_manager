@@ -55,3 +55,9 @@ QT_QPA_PLATFORM=offscreen ctest --preset macos-clang-release -R '^(Checksums\.|m
 ## Remaining qualification
 
 Beyond the passing core CI on both architectures, separately qualify native UI/fonts/DPI/tray, real browser installation/permissions, optional parsers/muxers, actual recording, long load, sleep/wake, and clean deployment. Initial CI does not install optional media components or run their complete product cases; native unit coverage does not qualify them. Packaging, signing, and notarization remain deferred.
+
+## Local media tools for bounded DASH tests
+
+`verify-macos.sh` now registers and runs `dash_live_product_path`. Set `MASKPILOT_TEST_MEDIA_MUXER=/absolute/path/to/ffmpeg` to supply a trusted native test tool. Otherwise `scripts/prepare-test-media-macos.sh` builds a pinned minimal FFmpeg 8.1.4 under ignored `out/test-media-macos/`, from the official HTTPS source archive checked against SHA-256. It uses internal AVC/AAC and required local demux/mux/filter components, with native assembler disabled; no global package installation or application runtime library is added. The synthetic AVC input avoids external encoder builds. CI caches only the tool workspace by architecture/script hash and uploads version/build diagnostics.
+
+The original native preflight/core selection remains. This adds bounded DASH playback qualification; optional general media extraction, physical UI/deployment, browser installation, signing and distribution still require their separate evidence. A configured tool or shell syntax check alone is not a macOS runtime pass.

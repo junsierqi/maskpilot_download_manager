@@ -133,7 +133,7 @@ TEST(LiveStorage, StrictPublicConfigurationCodecAndActualVersionSeventeenMigrati
         ASSERT_EQ(decoded.downloads.size(), 1u);
         EXPECT_EQ(decoded.downloads[0].kind, TransferKind::Live);
         EXPECT_EQ(decoded.downloads[0].live, task.spec.live);
-        encoded.replace("\"format\":1", "\"format\":2");
+        encoded.replace("\"format\":1", "\"format\":3");
         EXPECT_THROW(ui::decodeTaskList(encoded, [](const QString&) { return DownloadSpec{}; }),
                      std::exception);
         auto invalid = task;

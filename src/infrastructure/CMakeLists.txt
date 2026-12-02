@@ -29,6 +29,9 @@ add_library(maskpilot_infrastructure
     src/bridge/download_bridge.cpp
     src/media/live_playlist.cpp
     src/media/live_assembly.cpp
+    src/media/live_session.cpp
+    src/media/dash_manifest.cpp
+    src/media/dash_recording.cpp
     src/media/live_transfer.cpp
     src/media/media_tools.cpp
     src/media/media_process.cpp

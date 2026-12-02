@@ -730,7 +730,7 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
     liveForm->addRow(impl_->live);
     impl_->liveFormat = new QComboBox;
     impl_->liveFormat->setObjectName("liveFormat");
-    impl_->liveFormat->addItems({"HLS → MPEG-TS (.ts)", "HTTP-FLV (.flv)"});
+    impl_->liveFormat->addItems({"HLS → MPEG-TS (.ts)", "HTTP-FLV (.flv)", "DASH → MP4 (.mp4)"});
     liveForm->addRow(t("Stream format", "直播格式"), impl_->liveFormat);
     impl_->liveDuration = new QSpinBox;
     impl_->liveDuration->setObjectName("liveDuration");
@@ -747,17 +747,20 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
     connect(impl_->liveSize, &QSpinBox::valueChanged, this,
             [this](int mib) { impl_->exactLiveBytes = static_cast<std::int64_t>(mib) * 1024 * 1024; });
     auto* liveNote = new QLabel(
-        t("Use a direct HLS or HTTP-FLV URL. Ordinary TS/FLV and non-DRM AES-128 TS need no media "
+        t("Use a direct HLS, HTTP-FLV or clear fMP4 DASH URL. Ordinary TS/FLV and non-DRM AES-128 TS need no "
+          "media "
           "component. fMP4, discontinuities and separate audio with a matching program clock need a trusted "
           "local processor in "
           "Media access; additional origins require explicit approval there. Low-latency HLS uses complete "
           "segments only. Right-click an active task to finish and save. Limits save complete media; "
           "pause/cancel never publishes, and resume begins a new recording. DRM and delta playlists are "
-          "unsupported.",
-          "填写 HLS 或 HTTP-FLV 直链。普通 TS／FLV 和非 DRM 的 AES-128 TS 无需媒体组件。"
+          "unsupported. DASH MP4 needs the trusted local processor; changing periods and low-latency "
+          "partials are unsupported.",
+          "填写 HLS、HTTP-FLV 或非加密 fMP4 DASH 直链。普通 TS／FLV 和非 DRM 的 AES-128 TS 无需媒体组件。"
           "fMP4、不连续片段及节目时钟对齐的独立音轨需在“媒体访问”选择可信本地处理组件；"
           "额外来源也需在该页明确授权。低延迟 HLS 仅下载完整分片。右键活动任务可结束并保存，"
-          "达到上限时保留完整媒体；暂停／取消不发布文件，继续任务重新录制。不支持 DRM 或增量播放列表。"));
+          "达到上限时保留完整媒体；暂停／取消不发布文件，继续任务重新录制。不支持 DRM 或增量播放列表。"
+          "DASH MP4 需要可信本地处理组件；不支持变更节目时段或低延迟部分分片。"));
     liveNote->setWordWrap(true);
     liveForm->addRow(liveNote);
     tabs->addTab(liveTab, t("Live recording", "直播录制"));
@@ -829,7 +832,9 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
         QFileInfo file(impl_->destination->text());
         if (!file.fileName().isEmpty())
             impl_->destination->setText(file.dir().filePath(
-                file.completeBaseName() + (impl_->liveFormat->currentIndex() == 0 ? ".ts" : ".flv")));
+                file.completeBaseName() + (impl_->liveFormat->currentIndex() == 0   ? ".ts"
+                                           : impl_->liveFormat->currentIndex() == 2 ? ".mp4"
+                                                                                    : ".flv")));
     };
     connect(impl_->live, &QCheckBox::toggled, this, [updateLive, updateProtocol] {
         updateLive();

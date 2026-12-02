@@ -2,7 +2,8 @@
 
 namespace maskpilot {
 std::string validateLiveRecording(const LiveRecordingOptions& options) {
-    if (options.format != LiveFormat::HlsTs && options.format != LiveFormat::Flv)
+    if (options.format != LiveFormat::HlsTs && options.format != LiveFormat::Flv &&
+        options.format != LiveFormat::Dash)
         return "Invalid live recording format.";
     if (options.durationSeconds < 1 || options.durationSeconds > 172800)
         return "Live recording duration must be between 1 second and 48 hours.";

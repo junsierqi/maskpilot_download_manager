@@ -113,3 +113,9 @@ orchestration tests. No persisted task schema or source authority changes.
 `domain/mirrors` owns bounded public source/expected-size policy and its plain-text codec. `application/metalink` defines the cancellable inspection port. Infrastructure's private `metalink` module reads bounded XML through libxml2 and fetches remote metadata through the existing HTTP transport. The UI passes inspected specs into retained paused batch review; the coordinator remains the sole task/queue authority.
 
 `network/mirror_transfer` wraps the native HTTP adapter sequentially. Each reviewed source has its own URL-hashed recovery directory. An explicit source-failure event permits failover; local/scanner/configuration failures and control/budget stops prohibit it. SHA-256 and exact size precede scanning/publication. Schema23 adds `mirror_options` with backup; ownership restrictions reject browser/context/project mirror tasks. No second network stack or cross-source byte assembly is introduced.
+
+## Native DASH live coordination
+
+Private `media/live_session` shares the existing Recording/HTTP controls across HLS, FLV and DASH. `dash_manifest` is a bounded, side-effect-free MPD interpreter; `dash_recording` owns refresh/contiguous unit selection and stable representation/clock checks. Both use existing exact-origin grants, proxy and received-byte control. No subprocess fetches MPDs or remote segments.
+
+The local Assembly validates fMP4 units, deduplicates initialization files, retains track timing and stream-copies DASH into MP4 using generated local playlists and `file,pipe` only. Existing HLS packaging remains MPEG-TS. Final hash/scan/exclusive staging/publication stays in the live transport. Schema24 transactionally widens the released format constraint; a canonical named task projection prevents physical column movement from changing field meanings.

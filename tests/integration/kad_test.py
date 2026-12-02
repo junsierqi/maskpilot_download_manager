@@ -138,7 +138,7 @@ def main():
             with contextlib.closing(sqlite3.connect(folder / 'work' / 'tasks.db')) as db:
                 rows = db.execute('SELECT ed2k_kad_nodes FROM tasks').fetchall()
                 assert len(rows) == 2 and all(row[0] == endpoint for row in rows), rows
-                assert db.execute('PRAGMA user_version').fetchone()[0] == 23
+                assert db.execute('PRAGMA user_version').fetchone()[0] == 24
             print('PASS shared service discovery, two verified tasks and persisted public endpoints', flush=True)
 
             target, data = root / 'cli.bin', root / 'cli-state'

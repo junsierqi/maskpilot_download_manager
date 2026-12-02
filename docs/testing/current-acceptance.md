@@ -245,3 +245,7 @@ authenticity or formal release. HTTP header discovery, FTP/P2P mirrors, recursiv
 metadata and signatures remain outside scope. Earlier hosted results above do
 not qualify this increment; matching-source full regression and hosted checks
 are required for the combined four-format delivery.
+
+## Bounded DASH increment
+
+DASH adds schema 24, a shared private native live session, bounded MPD interpretation/refresh and local-only MP4 assembly. Its acceptance requires actual AVC/AAC MP4 probe AND full decode, selected origins/proxies, complete-unit control/scan/budget refusal, original23 backup/failed-migration rollback, stable named field projections and Qt configuration. Existing HLS/FLV/Metalink cases are refreshed after shared code changes. Hosted qualification is determined by matching commits and completed native jobs; earlier cohorts above do not qualify this increment. Broader DASH profiles remain explicitly unsupported.
