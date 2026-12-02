@@ -64,7 +64,8 @@ class DownloadService {
     // Validate/capture an entire imported list without changing tasks or blocking the coordinator.
     std::future<std::vector<DownloadSpec>> prepareImport(std::vector<DownloadSpec> specs);
     void setPriority(const std::string& id, int priority);
-    void updateUrl(const std::string& id, std::string url);
+    // Resolves after persistence; invalid requests and storage failures leave the task unchanged.
+    std::future<void> updateUrl(const std::string& id, std::string url);
     void updateRequest(const std::string& id, DownloadSpec spec);
     // Complete trusted desktop edit; explicit persistence and source-requirement choices.
     std::future<void> updateRequestWithCredentials(const std::string& id, DownloadSpec spec,

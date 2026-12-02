@@ -139,6 +139,6 @@ struct MainWindow::Impl {
     void queuesDialog();
     void moveToQueue();
     std::string selectedQueueId() const;
-    void batch();
+    void batch(QString input = {});
 };
 } // namespace maskpilot

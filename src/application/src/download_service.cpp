@@ -1412,19 +1412,27 @@ void DownloadService::setPriority(const std::string& id, int priority) {
         }
     });
 }
-void DownloadService::updateUrl(const std::string& id, std::string url) {
-    impl_->post([p = impl_.get(), id, url = std::move(url)] {
+std::future<void> DownloadService::updateUrl(const std::string& id, std::string url) {
+    return impl_->request([p = impl_.get(), id, url = std::move(url)] {
         auto it = p->tasks.find(id);
-        if (it == p->tasks.end() || p->jobs.contains(id) || isTerminal(it->second.state))
-            return;
+        if (!p->healthy || it == p->tasks.end() || p->jobs.contains(id) || isTerminal(it->second.state))
+            throw std::invalid_argument("Pause an unfinished task before changing its address.");
         if (it->second.spec.kind == TransferKind::BitTorrent || isTorrentUrl(url))
-            return; // A different torrent is a different task, never a refreshed file URL.
+            throw std::invalid_argument("Create a new task when changing a torrent source.");
+        if (it->second.spec.kind == TransferKind::Ed2k && isEd2kUrl(url)) {
+            const auto old = parseEd2kFileLink(it->second.spec.url);
+            const auto replacement = parseEd2kFileLink(url);
+            if (old.hash != replacement.hash || old.size != replacement.size)
+                throw std::invalid_argument("Create a new task when changing an ED2K file identity.");
+        }
         auto spec = it->second.spec;
         spec.url = url;
         spec.httpRequest.body.clear();
         spec.httpRequest.bodyProvided = false;
         if (!it->second.projectId.empty() && sourceKind(spec) != TransferKind::Http)
-            return;
+            throw std::invalid_argument("Project downloads require HTTP sources.");
+        if (isEd2kUrl(url) && it->second.ownerId != "standalone")
+            throw std::invalid_argument("ED2K downloads require the standalone context.");
         spec.cookie.clear();
         invalidateMediaOrigins(spec);
         spec.authorization.clear();
@@ -1443,17 +1451,20 @@ void DownloadService::updateUrl(const std::string& id, std::string url) {
             spec.ftpActiveMode = false;
             spec.ftpCaBundle.clear();
         }
-        if (!validateSpec(spec).empty())
-            return;
+        if (const auto issue = validateSpec(spec); !issue.empty())
+            throw std::invalid_argument(issue);
         spec.kind = sourceKind(spec);
-        if (it->second.spec.url != spec.url)
-            it->second.originGrantId.clear();
-        it->second.spec = std::move(spec);
-        it->second.responseUrl.clear();
-        it->second.responseContentType.clear();
-        it->second.runIntent = RunIntent::Paused;
-        it->second.state = TaskState::Paused;
-        p->save(it->second);
+        auto candidate = it->second;
+        if (candidate.spec.url != spec.url)
+            candidate.originGrantId.clear();
+        candidate.spec = std::move(spec);
+        candidate.responseUrl.clear();
+        candidate.responseContentType.clear();
+        candidate.runIntent = RunIntent::Paused;
+        candidate.state = TaskState::Paused;
+        p->save(candidate);
+        it->second = std::move(candidate);
+        p->publish();
     });
 }
 std::vector<Task> DownloadService::snapshot() const {

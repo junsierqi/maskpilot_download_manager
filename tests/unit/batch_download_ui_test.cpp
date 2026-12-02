@@ -2,14 +2,24 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFile>
+#include <QInputDialog>
 #include <QLineEdit>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSettings>
+#include <QStatusBar>
+#include <QTableView>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QUrl>
 #include <atomic>
 #include <gtest/gtest.h>
 #include <maskpilot/infrastructure/adapters.h>
@@ -324,5 +334,223 @@ TEST_F(BatchDownloadUi, MainWindowRetainsDraftAcrossActualBatchAction) {
     }
     EXPECT_TRUE(reopened);
     EXPECT_TRUE(f.service->snapshot().empty());
+}
+struct ModalBudget {
+    QTimer timer;
+    ModalBudget() {
+        timer.setSingleShot(true);
+        QObject::connect(&timer, &QTimer::timeout, [] {
+            ADD_FAILURE() << "Owned source-entry modal exceeded 15-second budget";
+            if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget()))
+                dialog->reject();
+            if (auto* popup = QApplication::activePopupWidget())
+                popup->close();
+        });
+        timer.start(15000);
+    }
+};
+void drop(MainWindow& window, const QMimeData& mime) {
+    QDragEnterEvent enter(QPoint(15, 15), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &enter);
+    QDropEvent event(QPointF(15, 15), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &event);
+}
+TEST_F(BatchDownloadUi, SftpClipboardUsesSingleRequestEditorWithNormalizedScheme) {
+    Fixture f;
+    MainWindow window(*f.service);
+    ModalBudget budget;
+    QApplication::clipboard()->setText("SFTP://127.0.0.1:1/owned.bin");
+    bool observed = false;
+    QTimer::singleShot(30, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        observed = control<QLineEdit>(*dialog, "downloadUrl")->text() == "sftp://127.0.0.1:1/owned.bin";
+        dialog->reject();
+    });
+    window.newDownload();
+    EXPECT_TRUE(observed);
+    EXPECT_TRUE(f.service->snapshot().empty());
+    EXPECT_EQ(f.faults->workers, 0);
+}
+TEST_F(BatchDownloadUi, MultipleClipboardSourcesRequireBatchReview) {
+    Fixture f;
+    MainWindow window(*f.service);
+    ModalBudget budget;
+    QApplication::clipboard()->setText("https://example.invalid/a\nsftp://example.invalid/b");
+    bool observed = false;
+    QTimer::singleShot(30, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        control<QPushButton>(*dialog, "batchPreview")->click();
+        observed = control<QTableWidget>(*dialog, "batchRows")->rowCount() == 2;
+        dialog->reject();
+    });
+    window.newDownload();
+    EXPECT_TRUE(observed);
+    EXPECT_TRUE(f.service->snapshot().empty());
+}
+TEST_F(BatchDownloadUi, MultipleMimeUrlsIncludeLocalTorrentAndDoNotStartTasks) {
+    Fixture f;
+    MainWindow window(*f.service);
+    ModalBudget budget;
+    QMimeData mime;
+    const auto torrent = f.temporary.filePath("owned local.torrent");
+    mime.setUrls(
+        {QUrl("https://example.invalid/a"), QUrl("sftp://example.invalid/b"), QUrl::fromLocalFile(torrent)});
+    bool observed = false;
+    QTimer::singleShot(30, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        const auto input = control<QPlainTextEdit>(*dialog, "batchInput")->toPlainText();
+        EXPECT_TRUE(input.contains("torrent:" + torrent));
+        control<QPushButton>(*dialog, "batchPreview")->click();
+        observed = control<QTableWidget>(*dialog, "batchRows")->rowCount() == 3;
+        dialog->reject();
+    });
+    drop(window, mime);
+    EXPECT_TRUE(observed);
+    EXPECT_TRUE(f.service->snapshot().empty());
+    EXPECT_EQ(f.faults->workers, 0);
+}
+TEST_F(BatchDownloadUi, UnsupportedFileDropReportsAnIssue) {
+    Fixture f;
+    MainWindow window(*f.service);
+    QMimeData mime;
+    mime.setUrls({QUrl::fromLocalFile(f.temporary.filePath("ordinary.bin"))});
+    drop(window, mime);
+    EXPECT_TRUE(window.statusBar()->currentMessage().contains("No supported"));
+    EXPECT_TRUE(f.service->snapshot().empty());
+}
+TEST_F(BatchDownloadUi, IncomingLinksCannotOverwriteExistingPreview) {
+    Fixture f;
+    MainWindow window(*f.service);
+    ModalBudget budget;
+    auto* action = control<QAction>(window, "batchDownloadsAction");
+    QTimer::singleShot(30, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        control<QPlainTextEdit>(*dialog, "batchInput")->setPlainText("https://example.invalid/original");
+        control<QPushButton>(*dialog, "batchPreview")->click();
+        dialog->reject();
+    });
+    action->trigger();
+    QMimeData mime;
+    mime.setText("https://example.invalid/new\nhttps://example.invalid/other");
+    bool warned = false, preserved = false;
+    QTimer driver;
+    QObject::connect(&driver, &QTimer::timeout, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        if (auto* message = qobject_cast<QMessageBox*>(dialog)) {
+            warned = message->text().contains("not imported");
+            message->accept();
+        } else if (dialog->objectName() == "batchDownloadsDialog") {
+            preserved = control<QTableWidget>(*dialog, "batchRows")->rowCount() == 1 &&
+                        control<QPlainTextEdit>(*dialog, "batchInput")->toPlainText().contains("original");
+            driver.stop();
+            dialog->reject();
+        }
+    });
+    driver.start(20);
+    drop(window, mime);
+    EXPECT_TRUE(warned);
+    EXPECT_TRUE(preserved);
+    EXPECT_TRUE(f.service->snapshot().empty());
+}
+TEST_F(BatchDownloadUi, UrlFutureReportsDurableChangeAndRejectsInvalidInputWithoutMutation) {
+    Fixture f;
+    auto spec = f.defaults("https://example.invalid/original");
+    spec.startPaused = true;
+    spec.cookie = "owned-cookie";
+    const auto id = f.service->add(spec).get();
+    EXPECT_THROW(f.service->updateUrl(id, "unknown://invalid").get(), std::invalid_argument);
+    EXPECT_EQ(f.service->snapshot().front().spec.url, spec.url);
+    f.service->updateUrl(id, "https://example.invalid/new").get();
+    EXPECT_TRUE(f.service->snapshot().front().spec.cookie.empty());
+    EXPECT_EQ(f.service->snapshot().front().runIntent, RunIntent::Paused);
+    f.service.reset();
+    f.open();
+    EXPECT_EQ(f.service->snapshot().front().spec.url, "https://example.invalid/new");
+    EXPECT_EQ(f.service->snapshot().front().spec.destination, spec.destination);
+    EXPECT_THROW(f.service->updateUrl("missing", spec.url).get(), std::invalid_argument);
+}
+TEST_F(BatchDownloadUi, FailedUrlPersistenceLeavesMemoryAndDatabaseUnchanged) {
+    Fixture f;
+    auto spec = f.defaults("https://example.invalid/original");
+    spec.startPaused = true;
+    const auto id = f.service->add(spec).get();
+    f.faults->failAt = f.faults->calls + 1;
+    EXPECT_THROW(f.service->updateUrl(id, "https://example.invalid/new").get(), std::runtime_error);
+    EXPECT_EQ(f.service->snapshot().front().spec.url, spec.url);
+    f.service.reset();
+    f.open();
+    EXPECT_EQ(f.service->snapshot().front().spec.url, spec.url);
+    EXPECT_EQ(f.service->snapshot().front().runIntent, RunIntent::Paused);
+}
+TEST_F(BatchDownloadUi, UrlUpdateCannotChangeEd2kIdentity) {
+    Fixture f;
+    auto spec = f.defaults("ed2k://|file|x.bin|3|a448017aaf21d8525fc10ae87aa6729d|/");
+    spec.startPaused = true;
+    const auto id = f.service->add(spec).get();
+    EXPECT_THROW(f.service->updateUrl(id, "ed2k://|file|x.bin|4|a448017aaf21d8525fc10ae87aa6729d|/").get(),
+                 std::invalid_argument);
+    EXPECT_EQ(f.service->snapshot().front().spec.url, spec.url);
+}
+TEST_F(BatchDownloadUi, ActualUpdateUrlMenuReportsRejectionAndDurableSuccess) {
+    Fixture f;
+    auto spec = f.defaults("https://example.invalid/original");
+    spec.startPaused = true;
+    const auto id = f.service->add(spec).get();
+    MainWindow window(*f.service);
+    window.show();
+    auto* table = control<QTableView>(window, "downloadTable");
+    ASSERT_TRUE(until([&] { return table->model()->rowCount() == 1; }));
+    table->selectRow(0);
+    for (const auto& target : {QString("unknown://invalid"), QString("https://example.invalid/new")}) {
+        ModalBudget budget;
+        QTimer picker, writer;
+        bool submitted = false, warned = false;
+        QObject::connect(&picker, &QTimer::timeout, [&] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (!menu)
+                return;
+            auto* action = menu->findChild<QAction*>("updateTaskUrlAction");
+            if (!action)
+                return;
+            picker.stop();
+            action->trigger();
+            menu->close();
+        });
+        QObject::connect(&writer, &QTimer::timeout, [&] {
+            auto* modal = QApplication::activeModalWidget();
+            if (auto* editor = qobject_cast<QInputDialog*>(modal)) {
+                editor->setTextValue(target);
+                submitted = true;
+                editor->accept();
+            } else if (auto* message = qobject_cast<QMessageBox*>(modal)) {
+                warned = message->text().contains("could not be saved");
+                message->accept();
+            }
+        });
+        picker.start(20);
+        writer.start(20);
+        QMetaObject::invokeMethod(table, "customContextMenuRequested", Qt::DirectConnection,
+                                  Q_ARG(QPoint, QPoint(10, 10)));
+        EXPECT_TRUE(submitted);
+        if (target.startsWith("unknown:")) {
+            EXPECT_TRUE(until([&] { return warned; }));
+            EXPECT_EQ(f.service->snapshot().front().spec.url, spec.url);
+        } else {
+            EXPECT_TRUE(
+                until([&] { return window.statusBar()->currentMessage().contains("address saved"); }));
+            EXPECT_EQ(f.service->snapshot().front().spec.url, target.toStdString());
+        }
+    }
+    EXPECT_EQ(f.faults->workers, 0);
 }
 } // namespace

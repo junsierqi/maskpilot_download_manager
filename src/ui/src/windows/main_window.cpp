@@ -1,5 +1,6 @@
 #include "../dialogs/async_ui.h"
 #include "../dialogs/batch_download_dialog.h"
+#include "../models/batch_links.h"
 #include "main_window_p.h"
 #include <QResizeEvent>
 #include <maskpilot/ui/site_project_dialog.h>
@@ -776,19 +777,36 @@ MainWindow::MainWindow(DownloadService& service, QWidget* parent)
             rebind->setObjectName("rebindContextAction");
             rebind->setEnabled(!isActive(task.state) && !isTerminal(task.state));
         }
-        menu.addAction(p.t("Update URL…", "更新下载地址…"), this,
-                       [this, &p, task] {
-                           bool ok;
-                           auto url =
-                               QInputDialog::getText(this, p.t("Update URL", "更新下载地址"),
-                                                     p.t("New URL (request credentials will be cleared)",
-                                                         "新地址（将清除旧请求凭据）"),
-                                                     QLineEdit::Normal, qs(task.spec.url), &ok);
-                           if (ok && !url.isEmpty())
-                               p.service.updateUrl(task.id, url.toStdString());
-                       })
-            ->setEnabled(!isActive(task.state) && !isTerminal(task.state) &&
-                         task.spec.kind != TransferKind::BitTorrent);
+        auto* updateUrl = menu.addAction(p.t("Update URL…", "更新下载地址…"), this, [this, &p, task] {
+            bool ok;
+            auto url = QInputDialog::getText(
+                this, p.t("Update URL", "更新下载地址"),
+                p.t("New URL (request credentials will be cleared)", "新地址（将清除旧请求凭据）"),
+                QLineEdit::Normal, qs(task.spec.url), &ok);
+            if (ok && !url.isEmpty()) {
+                const auto normalized = ui::normalizedDownloadSource(url);
+                ui::watchFuture(
+                    p.service.updateUrl(task.id, (normalized.isEmpty() ? url : normalized).toStdString()),
+                    this,
+                    [this, &p] {
+                        p.refresh();
+                        statusBar()->showMessage(p.t("Download address saved; task remains paused.",
+                                                     "下载地址已保存；任务保持暂停。"),
+                                                 8000);
+                    },
+                    [this, &p](QString) {
+                        QMessageBox::warning(
+                            this, "MaskPilot",
+                            p.t("The address could not be saved. Check the source, paused task "
+                                "state and storage. Use Edit request for POST, login or SSH settings.",
+                                "地址无法保存。请检查来源、任务暂停状态和存储；POST、登录或 SSH "
+                                "设置请使用编辑请求。"));
+                    });
+            }
+        });
+        updateUrl->setObjectName("updateTaskUrlAction");
+        updateUrl->setEnabled(!isActive(task.state) && !isTerminal(task.state) &&
+                              task.spec.kind != TransferKind::BitTorrent);
         menu.addAction(
                 p.t("Restart from beginning", "从头重新下载"), this,
                 [this, &p, task] {
@@ -917,12 +935,18 @@ void MainWindow::setSiteProjectUnavailable() {
 }
 void MainWindow::newDownload(QString url) {
     if (url.isEmpty()) {
-        auto clipboard = QApplication::clipboard()->text().trimmed();
-        if (clipboard.startsWith("http://") || clipboard.startsWith("https://") ||
-            isFtpUrl(clipboard.toStdString()) || isTorrentUrl(clipboard.toStdString()) ||
-            isEd2kUrl(clipboard.toStdString()))
-            url = clipboard;
+        const auto clipboard = QApplication::clipboard()->text().trimmed();
+        const auto parsed = ui::parseBatchLinks(clipboard, impl_->chinese);
+        if (parsed.rejected || (!parsed.links.isEmpty() &&
+                                (parsed.links.size() > 1 || !parsed.issues.isEmpty() || parsed.duplicates))) {
+            impl_->batch(clipboard);
+            return;
+        }
+        if (parsed.links.size() == 1)
+            url = parsed.links.front();
     }
+    if (const auto normalized = ui::normalizedDownloadSource(url); !normalized.isEmpty())
+        url = normalized;
     const auto owner = impl_->contextFilter->currentData().toString();
     if (!owner.isEmpty() && owner != "standalone" && !isEd2kUrl(url.toStdString())) {
         impl_->newContextDownload(url);
@@ -968,13 +992,36 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* event) {
         event->acceptProposedAction();
 }
 void MainWindow::dropEvent(QDropEvent* event) {
-    auto text = event->mimeData()->hasUrls() && !event->mimeData()->urls().isEmpty()
-                    ? event->mimeData()->urls().first().toString()
-                    : event->mimeData()->text().trimmed();
-    if (text.startsWith("https://") || text.startsWith("http://") || isFtpUrl(text.toStdString()) ||
-        isTorrentUrl(text.toStdString()) || isEd2kUrl(text.toStdString())) {
-        newDownload(text);
+    QString text;
+    bool multipleItems = false;
+    if (event->mimeData()->hasUrls() && !event->mimeData()->urls().isEmpty()) {
+        QStringList sources;
+        for (const auto& url : event->mimeData()->urls()) {
+            if (url.isLocalFile() &&
+                QFileInfo(url.toLocalFile()).suffix().compare("torrent", Qt::CaseInsensitive) == 0)
+                sources << "torrent:" + url.toLocalFile();
+            else
+                sources << url.toString(QUrl::FullyEncoded);
+        }
+        multipleItems = sources.size() > 1;
+        text = sources.join('\n');
+    } else {
+        text = event->mimeData()->text().trimmed();
+    }
+    const auto parsed = ui::parseBatchLinks(text, impl_->chinese);
+    if (multipleItems || parsed.rejected ||
+        (!parsed.links.isEmpty() &&
+         (parsed.links.size() > 1 || !parsed.issues.isEmpty() || parsed.duplicates))) {
+        impl_->batch(text);
         event->acceptProposedAction();
+    } else if (parsed.links.size() == 1) {
+        newDownload(parsed.links.front());
+        event->acceptProposedAction();
+    } else {
+        statusBar()->showMessage(impl_->t("No supported download source was found in the dropped content.",
+                                          "拖放内容中未找到支持的下载来源。"),
+                                 8000);
+        event->ignore();
     }
 }
 } // namespace maskpilot

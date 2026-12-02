@@ -285,14 +285,27 @@ void MainWindow::Impl::continueImport() {
     poll->start(50);
 }
 
-void MainWindow::Impl::batch() {
+void MainWindow::Impl::batch(QString input) {
     window->cancelCompletionCountdown();
     if (!pendingBatch) {
         pendingBatch = std::make_shared<ui::BatchDownloadState>();
         pendingBatch->queueId = selectedQueueId();
         const auto queue = std::find_if(knownQueues.begin(), knownQueues.end(),
                                        [&](const auto& value) { return value.id == pendingBatch->queueId; });
-        pendingBatch->queueName = queue != knownQueues.end() ? qs(queue->name) : t("Default", "????");
+        pendingBatch->queueName = queue != knownQueues.end() ? qs(queue->name) : t("Default", "默认队列");
+    }
+    if (!input.isEmpty()) {
+        if (pendingBatch->rows.empty()) {
+            if (!pendingBatch->input.isEmpty())
+                pendingBatch->input += '\n';
+            pendingBatch->input += input;
+        } else {
+            QMessageBox::information(window, t("Batch already open", "已有批次"),
+                                     t("The new links were not imported. Finish or discard the existing "
+                                       "draft, then paste or drop them again. Saved tasks are preserved.",
+                                       "新链接尚未导入。请先完成或丢弃现有草稿，再次粘贴或拖放链接；"
+                                       "已保存的任务将保留。"));
+        }
     }
     ui::BatchDownloadDialog dialog(service, pendingBatch,
                                    [this](QString source) { return window->defaultSpec(source); }, chinese,
