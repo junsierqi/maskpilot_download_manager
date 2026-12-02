@@ -181,3 +181,28 @@ matrix wording; compiled source/test hashes remained unchanged. This is local
 acceptance with controlled peers, not public BT or long-duration qualification.
 The next portable gate must include the new Kad product fixture in the macOS
 selection, in addition to the already selected native uppercase test cases.
+
+## Selected public media resources
+
+The 2026-12-02 [site qualification](site-compatibility.md) records actual YouTube,
+Bilibili and Wikimedia resources, trusted tool versions/hashes and direct versus
+explicit-proxy routes. Independent full decoding confirmed the first two A/V
+outputs. Commons initially exposed a false Completed result: its actual file had
+no audio despite parser metadata advertising one. That explicit Muxed result is
+withdrawn and retained as a failure, not counted as success.
+
+The repaired Windows candidate independently verified actual local output before
+staging/scanning/publication. Repeated YouTube/Bilibili downloads produced the same
+bytes/hashes; Commons original Theora video completed in explicit VideoOnly and
+automatic modes, while the false Muxed choice correctly required attention without
+publishing. All successful new outputs passed independent stream and full-decode
+checks. Candidate binary identity and individual measurements are in the linked
+record. Direct YouTube inspection remains unqualified; authenticated commercial
+sites and universal extraction remain outside these results.
+
+The same native candidate passed 53/53 focused CTest cases in 210.58 seconds,
+including actual authenticated media (73.30 seconds), origin restrictions
+(103.75 seconds), all requested container/audio conversions, owned local guards,
+silent-Muxed/mixed-VideoOnly refusal, Qt controls and macOS selection regression.
+The macOS script now includes the lowercase Kad product fixture. This focused
+local result is separate from whole-suite, hosted-platform or long-run evidence.

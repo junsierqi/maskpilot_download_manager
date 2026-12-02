@@ -2,6 +2,7 @@
 import importlib.util
 import contextlib
 import io
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -268,6 +269,19 @@ class LoopbackSessionTests(unittest.TestCase):
         with mock.patch.object(session, 'LoopbackSession', side_effect=AssertionError('Unexpected mutation')):
             with self.assertRaises(RuntimeError):
                 session.execute(['owned-command'], 'owned-platform', environment={}, system='win32')
+
+
+class NativeSelectionTests(unittest.TestCase):
+    def test_native_selection_includes_new_protocol_product_paths(self):
+        script = Path(__file__).resolve().parents[2] / 'scripts/verify-macos.sh'
+        assignment = next(line for line in script.read_text().splitlines() if line.startswith('selection='))
+        selection = re.compile(shlex.split(assignment.partition('=')[2])[0])
+        for name in ('kad_product_path', 'ed2k_peer_product_path', 'ed2k_product_path',
+                     'TorrentManagement.ActiveRefreshRetainsFailedListThenUsesReplacementTrackerForActualBytes',
+                     'MediaInventory.DimensionedOggVideoWithMissingCodecsStaysVideoWithoutGuessingCompatibility'):
+            with self.subTest(name=name):
+                self.assertIsNotNone(selection.search(name))
+        self.assertIsNone(selection.search('authenticated_media_product_path'))
 
 
 if __name__ == '__main__':

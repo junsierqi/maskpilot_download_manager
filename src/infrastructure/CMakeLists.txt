@@ -29,6 +29,7 @@ add_library(maskpilot_infrastructure
     src/media/live_transfer.cpp
     src/media/media_tools.cpp
     src/media/media_process.cpp
+    src/media/media_output.cpp
     src/media/media_origin_gateway.cpp
     src/process/owned_process.cpp
     src/security/completion_scanner.cpp

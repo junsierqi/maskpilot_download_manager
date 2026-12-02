@@ -1,4 +1,5 @@
 #include "../filesystem/transfer_files.h"
+#include "media_output.h"
 #include "media_process.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -72,7 +73,12 @@ void copyStage(const std::filesystem::path& source, const std::filesystem::path&
     }
 }
 class MediaTransfer final : public ITransferTransport {
+    MediaOutputProbeFunction probe_;
+    bool nativeProbe_;
+
   public:
+    explicit MediaTransfer(MediaOutputProbeFunction probe)
+        : probe_(probe ? probe : media_process::inspectOutput), nativeProbe_(!probe) {}
     void run(const Task& task, const std::filesystem::path& work, TransferControl& control,
              const std::function<void(TransferEvent)>& callback) override {
         if (auto error =
@@ -122,6 +128,14 @@ class MediaTransfer final : public ITransferTransport {
             finish(TransferOutcome::Attention,
                    "Media support components are missing. Open media settings to install or locate them.");
             return;
+        }
+        if (nativeProbe_) {
+            try {
+                media_process::validateOutputProbe(task.spec);
+            } catch (const std::exception& e) {
+                finish(TransferOutcome::Attention, e.what());
+                return;
+            }
         }
         if (task.spec.mediaSelection.mode != MediaSelectionMode::Automatic) {
             std::stop_source inspectionStop;
@@ -288,6 +302,16 @@ class MediaTransfer final : public ITransferTransport {
             event.downloaded = result.size();
             event.total = result.size();
             callback(event);
+            const auto output =
+                probe_(authenticatedSpec, std::filesystem::path(result.canonicalFilePath().toStdU16String()),
+                       media, control);
+            if (stopped())
+                return;
+            if (const auto error = validateMediaOutput(task.spec.mediaSelection, output, task.spec.audioOnly);
+                !error.empty()) {
+                finish(TransferOutcome::Attention, error);
+                return;
+            }
             std::filesystem::create_directories(task.spec.destination.parent_path());
             auto stage = task.spec.destination;
             stage += L".maskpilot-" + std::filesystem::path(task.id).wstring() + L".tmp";
@@ -352,5 +376,7 @@ QStringList mediaArguments(const Task& task, const std::filesystem::path& work, 
     args << "--output" << QDir(pathString(work)).filePath("media.%(ext)s");
     return args;
 }
-std::unique_ptr<ITransferTransport> makeMediaTransfer() { return std::make_unique<MediaTransfer>(); }
+std::unique_ptr<ITransferTransport> makeMediaTransfer(MediaOutputProbeFunction probe) {
+    return std::make_unique<MediaTransfer>(std::move(probe));
+}
 } // namespace maskpilot

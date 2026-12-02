@@ -100,23 +100,25 @@ MediaInventory parseInventory(const QByteArray& data) {
         result.videoCodec = field(format, "vcodec", 128);
         result.audioCodec = field(format, "acodec", 128);
         result.protocol = protocol;
+        const auto width = number(format, "width", 0, 65536), height = number(format, "height", 0, 65536);
+        if (std::floor(width) != width || std::floor(height) != height)
+            throw std::runtime_error("Media inventory contains invalid dimensions.");
+        result.width = static_cast<int>(width);
+        result.height = static_cast<int>(height);
         const bool audioExtension = result.extension == "m4a" || result.extension == "mp3" ||
                                     result.extension == "aac" || result.extension == "opus" ||
                                     result.extension == "flac" || result.extension == "ogg" ||
                                     result.extension == "wav";
         if (result.videoCodec.empty())
-            result.videoCodec = audioExtension ? "none" : "unknown";
+            // Ogg can contain video. Reported dimensions take precedence over an
+            // audio-like suffix, without inventing an actual codec or container fit.
+            result.videoCodec = audioExtension && width == 0 && height == 0 ? "none" : "unknown";
         if (result.audioCodec.empty())
             result.audioCodec = "unknown";
         result.hasVideo = result.videoCodec != "none";
         result.hasAudio = result.audioCodec != "none";
         if (!result.hasVideo && !result.hasAudio)
             continue;
-        const auto width = number(format, "width", 0, 65536), height = number(format, "height", 0, 65536);
-        if (std::floor(width) != width || std::floor(height) != height)
-            throw std::runtime_error("Media inventory contains invalid dimensions.");
-        result.width = static_cast<int>(width);
-        result.height = static_cast<int>(height);
         result.fps = number(format, "fps", 0, 1000);
         result.bitrate = number(format, "tbr", 0, 1e9);
         auto bytes = number(format, "filesize", -1, 9007199254740991.0);

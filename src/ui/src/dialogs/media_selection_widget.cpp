@@ -73,8 +73,9 @@ struct MediaSelectionWidget::Impl {
             const auto selected = selectedMode();
             const bool primaryMatch =
                 (selected == MediaSelectionMode::Muxed && format.hasVideo && format.hasAudio) ||
-                ((selected == MediaSelectionMode::VideoAudio || selected == MediaSelectionMode::VideoOnly) &&
-                 format.hasVideo && !format.hasAudio) ||
+                (selected == MediaSelectionMode::VideoAudio && format.hasVideo && !format.hasAudio) ||
+                (selected == MediaSelectionMode::VideoOnly && format.hasVideo &&
+                 (!format.hasAudio || format.audioCodec == "unknown")) ||
                 (selected == MediaSelectionMode::AudioOnly && format.hasAudio);
             if (primaryMatch)
                 primary->addItem(formatLabel(format), QString::fromStdString(format.id));

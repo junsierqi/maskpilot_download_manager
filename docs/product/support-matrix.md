@@ -45,7 +45,7 @@ Master supports bounded public static projects: create, page/CSS preview, explic
 | Browser login | Selected URL/trusted tab or download container; ordinary/Firefox containers tested. Private/partitioned/first-party-isolated login refused, no default-container fallback; another partition's matching Cookie also refuses |
 | Batch | HTTP(S)/FTP(S)/SFTP/magnet/ED2K/local-torrent text, per-item request editor and numeric templates; explicit 1000-source/4 MiB/10000-line bounds, duplicates/errors and output conflicts. Sequential durable paused adds retain receipts/stable IDs and retry leftovers. Drafts survive dialog reopening only within the process; clearing does not delete tasks. Incoming multi-item clipboard/drop content cannot overwrite a preview. Not a complete recursive crawler |
 | Media | Public MP4/HLS/DASH on-demand, async actual-format inspection/exact audio/video IDs/container validation and automatic quality caps. MKV/MP4/WebM/M4A/MP3/Opus/FLAC depend on source/tools; resume redownloads |
-| Webpage media | Optional public-URL parser, no universal-site or maintained external compatibility list. Missing components/refusal/extraction failures are explicit |
+| Webpage media | Optional public-URL parser and a maintained [selected-resource qualification](../testing/site-compatibility.md), without a universal-site promise. Missing components/refusal/extraction failures are explicit |
 | Media login | Standalone memory Cookie/Authorization/custom headers; initial-origin default. Explicit up to 16 extra HTTP(S) origins with independent login/anonymous access. Match protocol/host/effective port on requests/redirects; no inherited secrets. Only public origin/login requirements persist; restart/import/link edits need approval/material. Explicit mode GET/HEAD only; other protocols/POST/unapproved origins refused, browser/context grants never expand automatically |
 | Media safety | Trusted helpers only, private secret input not database/arguments; bounded gateway retains proxy, HTTPS encrypted/certificate-verified. Not a hostile-code OS sandbox. On-demand helper does not record live, bypass DRM/paywalls, or install Node if absent |
 | Media proxy/local processing | Authenticated HTTP/SOCKS5 and remote origin DNS, private stdin credentials. Unified FFmpeg/ffprobe guard admits ordinary local containers in owned directories only, no network fallback; missing guard fails. Helpers must be trusted |
@@ -67,6 +67,11 @@ Native HTTP `maxStoredBytes` (0 unlimited) and `sameOriginRedirectOnly` are task
 Projects support manual update and explicit post-success periodic full sync: 5–10080 minutes, 1–100 runs, missed cycles coalesce, old revisions remain. App-open only; pause/failure disables cycles, interrupted revisions reopen paused. Tools configures completion scan after pausing active work; disabling it never waives existing tasks. Offline ZIP update uses independent trusted hashes, interruption recovery/file rollback/explicit cleanup; online discovery/signing/store are separate. Formats describe only current URL/route/tools and are revalidated, never universal site support. See [remaining gaps](feature-matrix.md).
 
 Explicit MP4/WebM requires reported compatible codec metadata. Unknown-codec direct links refuse that choice; use default/MKV or a source reporting codecs. Never guess codecs or silently change format.
+
+Owned local output verification checks actual streams, container family and
+constrained codecs before staging, scanning or publishing. Companion ffprobe is
+required beside the selected processor. Muxed/separate A/V require both streams;
+VideoOnly refuses actual audio, even when inventory metadata was unknown.
 
 Minimum Windows targets follow [Qt 6.11 Windows support](https://doc.qt.io/qt-6.11/windows.html); dependency support is not product qualification.
 

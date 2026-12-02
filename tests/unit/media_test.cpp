@@ -1,3 +1,4 @@
+#include "../../src/infrastructure/src/media/media_output.h"
 #include "../../src/infrastructure/src/media/media_process.h"
 #include <QDir>
 #include <QJsonArray>
@@ -206,7 +207,11 @@ TEST(MediaPublication, HonorsStopAtFinalizingBeforePublishing) {
         maskpilot::TransferControl control;
         auto outcome = maskpilot::TransferOutcome::Progress;
         bool reachedFinalizing = false;
-        maskpilot::makeUnifiedTransfer()->run(task, root / task.id, control, [&](auto event) {
+        // Mock-only finalization orchestration; these helper bytes are not real media.
+        auto transfer = maskpilot::makeMediaTransfer([](const auto&, const auto&, const auto&, auto&) {
+            return maskpilot::MediaOutputInfo{maskpilot::MediaOutputFamily::Matroska, {"h264"}, {"aac"}};
+        });
+        transfer->run(task, root / task.id, control, [&](auto event) {
             if (event.outcome == maskpilot::TransferOutcome::Progress &&
                 event.phase == maskpilot::TaskState::Finalizing) {
                 reachedFinalizing = true;
@@ -321,6 +326,50 @@ TEST(MediaInventory, RejectsLivePlaylistsAndBoundedOutputOverflow) {
         many.push_back(inventoryFormat(QString::number(i)));
     EXPECT_THROW(maskpilot::media_process::parseInventory(inventoryJson(many)), std::runtime_error);
 }
+TEST(MediaInventory, DimensionedOggVideoWithMissingCodecsStaysVideoWithoutGuessingCompatibility) {
+    // Independent observed metadata: a publisher's 852x480 Theora video in Ogg
+    // has no codec fields in the supported parser's source-format inventory.
+    auto source = inventoryFormat("source");
+    source["ext"] = "ogg";
+    source["width"] = 852;
+    source["height"] = 480;
+    source["vcodec"] = QJsonValue::Null;
+    source["acodec"] = QJsonValue::Null;
+    const auto inventory = maskpilot::media_process::parseInventory(inventoryJson(QJsonArray{source}));
+    ASSERT_EQ(inventory.formats.size(), 1U);
+    const auto& format = inventory.formats.front();
+    EXPECT_TRUE(format.hasVideo);
+    EXPECT_EQ(format.videoCodec, "unknown");
+    EXPECT_EQ(format.audioCodec, "unknown");
+    EXPECT_EQ(format.width, 852);
+    EXPECT_EQ(format.height, 480);
+    using namespace maskpilot;
+    EXPECT_TRUE(validateMediaChoice({MediaSelectionMode::Muxed, "source", "", MediaContainer::Mkv}, inventory)
+                    .empty());
+    EXPECT_FALSE(
+        validateMediaChoice({MediaSelectionMode::Muxed, "source", "", MediaContainer::Mp4}, inventory)
+            .empty());
+    source["height"] = 480.5;
+    EXPECT_THROW(media_process::parseInventory(inventoryJson(QJsonArray{source})), std::runtime_error);
+}
+TEST(MediaInventory, MissingAudioCodecsWithoutDimensionsAndExplicitNoVideoRemainAudioOnly) {
+    auto source = inventoryFormat("audio");
+    source["ext"] = "ogg";
+    source.remove("vcodec");
+    source.remove("acodec");
+    source.remove("width");
+    source.remove("height");
+    auto inventory = maskpilot::media_process::parseInventory(inventoryJson(QJsonArray{source}));
+    ASSERT_EQ(inventory.formats.size(), 1U);
+    EXPECT_FALSE(inventory.formats.front().hasVideo);
+    EXPECT_TRUE(inventory.formats.front().hasAudio);
+    source["width"] = 852;
+    source["height"] = 480;
+    source["vcodec"] = "none";
+    inventory = maskpilot::media_process::parseInventory(inventoryJson(QJsonArray{source}));
+    ASSERT_EQ(inventory.formats.size(), 1U);
+    EXPECT_FALSE(inventory.formats.front().hasVideo);
+}
 TEST(MediaArguments, ExplicitModesUseOnlySelectedIdentifiersAndRequestedContainers) {
     maskpilot::Task task;
     task.spec.mediaSelection = {maskpilot::MediaSelectionMode::VideoAudio, "video-1080", "audio-aac",
@@ -339,4 +388,32 @@ TEST(MediaArguments, ExplicitModesUseOnlySelectedIdentifiersAndRequestedContaine
     args = maskpilot::mediaArguments(task, std::filesystem::temp_directory_path(), 0);
     EXPECT_EQ(args.value(args.indexOf("--format") + 1), "best*[format_id='combined']");
     EXPECT_EQ(args.value(args.indexOf("--audio-format") + 1), "mp3");
+}
+TEST(MediaOutputProbe, ParsesActualStreamsAndExcludesAttachedCoverArt) {
+    using namespace maskpilot;
+    const auto output =
+        media_process::parseOutput(R"({"format":{"format_name":"mov,mp4,m4a,3gp,3g2,mj2"},"streams":[
+        {"codec_type":"video","codec_name":"mjpeg","disposition":{"attached_pic":1}},
+        {"codec_type":"audio","codec_name":"aac","disposition":{"attached_pic":0}}]})");
+    EXPECT_EQ(output.family, MediaOutputFamily::Mp4);
+    EXPECT_TRUE(output.videoCodecs.empty());
+    EXPECT_EQ(output.audioCodecs, std::vector<std::string>{"aac"});
+    EXPECT_TRUE(validateMediaOutput({}, output, true).empty());
+}
+TEST(MediaOutputProbe, RejectsMalformedExcessiveAndIncompleteMetadata) {
+    using maskpilot::media_process::parseOutput;
+    for (
+        const auto* text :
+        {"{}", "[]", "broken", "{\"format\":{},\"streams\":[]}",
+         R"({"format":{"format_name":"matroska,webm"},"streams":[{"codec_type":"video"}]})",
+         R"({"format":{"format_name":"matroska,webm"},"streams":[{"codec_type":"video","codec_name":"vp9","disposition":{"attached_pic":0.5}}]})"})
+        EXPECT_THROW(parseOutput(text), std::runtime_error);
+    EXPECT_THROW(parseOutput(QByteArray(256 * 1024 + 1, ' ')), std::runtime_error);
+    QJsonArray streams;
+    for (int i = 0; i < 65; ++i)
+        streams.push_back(QJsonObject{{"codec_type", "audio"}, {"codec_name", "opus"}});
+    EXPECT_THROW(parseOutput(QJsonDocument(QJsonObject{{"format", QJsonObject{{"format_name", "ogg"}}},
+                                                       {"streams", streams}})
+                                 .toJson()),
+                 std::runtime_error);
 }

@@ -217,3 +217,15 @@ Strict Qt/CLI/import/store tests retain configuration and reject corrupted field
 Set MASKPILOT_TEST_NATIVE_UI=1 and MASKPILOT_BT_UI_SCREENSHOT=<absolute-prefix> for
 English/Chinese normal and narrow editor captures. Local peers do not qualify
 public Tracker availability or general torrent discovery.
+
+## Selected-site and actual media output checks
+
+`ctest --test-dir <build> -R 'Media|authenticated_media_product_path|media_origins_product_path|macos_ci_fixture' --output-on-failure --no-tests=error`
+covers typed inventory/selection, unknown-codec dimensioned Ogg, provisional
+VideoOnly controls and actual local output probes. Owned silent WebM must complete
+VideoOnly and refuse Muxed; actual mixed output must refuse VideoOnly before
+staging/publication. Existing extraction/container/proxy/origin/scan and local
+guard cases remain selected. Mock finalization tests explicitly inject typed
+probe results and do not qualify real media bytes. Public resources use separate
+[measured qualification](site-compatibility.md); retain route failures and verify
+actual decoded streams/content, rather than helper exit or inventory alone.

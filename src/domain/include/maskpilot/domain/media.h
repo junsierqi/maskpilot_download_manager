@@ -22,6 +22,12 @@ struct MediaInventory {
     std::string title;
     std::vector<MediaFormat> formats;
 };
+enum class MediaOutputFamily { Unknown, Matroska, Mp4, Ogg, Mp3, Flac };
+struct MediaOutputInfo {
+    MediaOutputFamily family = MediaOutputFamily::Unknown;
+    std::vector<std::string> videoCodecs, audioCodecs;
+};
+std::string validateMediaOutput(const MediaSelection&, const MediaOutputInfo&, bool legacyAudioOnly = false);
 bool validMediaFormatId(const std::string&);
 bool mediaAudioOnly(const MediaSelection&, bool legacyAudioOnly = false);
 std::string mediaContainerExtension(MediaContainer, bool audioOnly = false);

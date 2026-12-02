@@ -321,6 +321,13 @@ Tools selects trusted media components. Windows can also download checksum-verif
 
 Keep the default/MKV video container when the source reports unknown codecs. Explicit MP4/WebM selection requires compatible codec metadata; refusal leaves the task available for correction without publishing a file.
 
+The complete processor tools must include companion `ffprobe` beside the selected
+`ffmpeg`. Actual local streams/container are checked before staging or scanning;
+a successful parser exit cannot publish an output missing the requested streams.
+Unknown audio metadata permits provisional VideoOnly selection, with final checks
+requiring video and no audio. See the measured [site qualification](docs/testing/site-compatibility.md)
+for selected public resources, routes, tool versions and retained failures.
+
 Inspection is asynchronous, cancellable, and bounded. The parser uses its native downloader; `media_guard/` limits FFmpeg/ffprobe to ordinary files in owned task directories, denying external-download fallback/disguised remote playlists. This is not a hostile-executable sandbox; tools must be trusted. Pause/resume/retry/rate changes redownload. Login follows the origin rules above. On-demand helpers do not record live; the native engine does. DRM is unsupported; site behavior depends on source/components. See [support limits](docs/product/support-matrix.md).
 
 ## Building from source

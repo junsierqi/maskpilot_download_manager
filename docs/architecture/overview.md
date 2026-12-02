@@ -94,3 +94,16 @@ intervals and on normal pause/termination. Schema22 appends policy/counter colum
 with pre-upgrade backup. Qt editors, Details, strict task-list configuration and
 CLI reuse domain semantics. Known private metainfo refuses subscriptions; magnets
 cannot establish privacy before their initial explicit Tracker announcements.
+
+## Media output verification and site adaptation
+
+The existing optional parser remains the site-adaptation component; measured
+[site/resource cohorts](../testing/site-compatibility.md) guide compatibility work
+without introducing a general plugin ABI. Inventory metadata is provisional.
+Domain MediaOutputInfo validates actual modes, container families and constrained
+codecs. Private media_output invokes companion ffprobe through the existing local
+media guard and owned process group, with sanitized environment, cancellation,
+30-second/256-KiB/64-stream bounds and no network input. MediaTransfer verifies
+before staging, completion scanning or publication. The default factory always
+uses the native probe; explicit composition injection supports isolated mock-only
+orchestration tests. No persisted task schema or source authority changes.

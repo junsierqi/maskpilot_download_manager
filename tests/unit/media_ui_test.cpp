@@ -260,6 +260,33 @@ TEST(MediaUi, CancelAndLateOldResultsNeverPopulateChangedRequest) {
     EXPECT_FALSE(control<QPushButton>(dialog, "mediaCancelInspection")->isEnabled());
     EXPECT_EQ(control<QComboBox>(dialog, "mediaPrimaryFormat")->count(), 1);
 }
+TEST(MediaUi, VideoOnlyOffersUnknownAudioProvisionallyButPairedModeDoesNot) {
+    platform();
+    int argc = 1;
+    char name[] = "MediaUnknownAudio";
+    char* argv[]{name, nullptr};
+    QApplication app(argc, argv);
+    Fixture fixture;
+    AddDownloadDialog dialog(false);
+    dialog.setSpecification(fixture.spec());
+    dialog.setMediaInspector([](MediaInspectionRequest, std::stop_token) {
+        auto result = inventory();
+        result.formats.front().hasAudio = true;
+        result.formats.front().audioCodec = "unknown";
+        return result;
+    });
+    dialog.show();
+    mediaTab(dialog);
+    auto* mode = control<QComboBox>(dialog, "mediaSelectionMode");
+    mode->setCurrentIndex(4);
+    auto* inspect = control<QPushButton>(dialog, "mediaInspect");
+    inspect->click();
+    ASSERT_TRUE(untilUi([&] { return inspect->isEnabled(); }));
+    auto* primary = control<QComboBox>(dialog, "mediaPrimaryFormat");
+    EXPECT_GE(primary->findData("v-low"), 0);
+    mode->setCurrentIndex(3);
+    EXPECT_LT(primary->findData("v-low"), 0);
+}
 
 TEST(MediaUi, SidebarLeadingIconsStayVisibleAcrossSelectionAtMinimumWidth) {
     platform();

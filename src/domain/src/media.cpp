@@ -120,9 +120,9 @@ std::string validateMediaChoice(const MediaSelection& selection, const MediaInve
         return "Selected media format is no longer available. Inspect the source again.";
     if ((selection.mode == MediaSelectionMode::Muxed && (!primary->hasVideo || !primary->hasAudio)) ||
         (selection.mode == MediaSelectionMode::AudioOnly && !primary->hasAudio) ||
-        ((selection.mode == MediaSelectionMode::VideoOnly ||
-          selection.mode == MediaSelectionMode::VideoAudio) &&
-         (!primary->hasVideo || primary->hasAudio)))
+        (selection.mode == MediaSelectionMode::VideoOnly &&
+         (!primary->hasVideo || (primary->hasAudio && primary->audioCodec != "unknown"))) ||
+        (selection.mode == MediaSelectionMode::VideoAudio && (!primary->hasVideo || primary->hasAudio)))
         return "Selected format does not match the requested stream mode.";
     if (selection.mode == MediaSelectionMode::AudioOnly)
         return {}; // Local extraction/conversion handles audio output.
@@ -135,6 +135,50 @@ std::string validateMediaChoice(const MediaSelection& selection, const MediaInve
             return "Selected audio format is no longer available. Inspect the source again.";
         if (!audio->hasAudio || audio->hasVideo || !compatible(*audio, selection.container))
             return "Selected audio format is incompatible with the requested video/container.";
+    }
+    return {};
+}
+std::string validateMediaOutput(const MediaSelection& selection, const MediaOutputInfo& output, bool legacy) {
+    if (auto error = validateMediaSelection(selection, legacy); !error.empty())
+        return error;
+    const bool video = !output.videoCodecs.empty(), audio = !output.audioCodecs.empty();
+    const auto validCodecs = [](const auto& codecs) {
+        return std::all_of(codecs.begin(), codecs.end(), [](const auto& codec) {
+            return !codec.empty() && codec != "unknown" && codec != "none" && label(codec, 128);
+        });
+    };
+    if ((!video && !audio) || output.videoCodecs.size() + output.audioCodecs.size() > 64 ||
+        !validCodecs(output.videoCodecs) || !validCodecs(output.audioCodecs))
+        return "Media output has missing, unknown or excessive streams. Output was not published.";
+    if ((mediaAudioOnly(selection, legacy) && (!audio || video)) ||
+        (selection.mode == MediaSelectionMode::VideoOnly && (!video || audio)) ||
+        ((selection.mode == MediaSelectionMode::Muxed || selection.mode == MediaSelectionMode::VideoAudio) &&
+         (!video || !audio)))
+        return "Actual media output does not match the requested stream mode. Output was not published.";
+    const auto extension = mediaContainerExtension(selection.container, mediaAudioOnly(selection, legacy));
+    const auto family = extension == "mkv" || extension == "webm"  ? MediaOutputFamily::Matroska
+                        : extension == "mp4" || extension == "m4a" ? MediaOutputFamily::Mp4
+                        : extension == "opus"                      ? MediaOutputFamily::Ogg
+                        : extension == "mp3"                       ? MediaOutputFamily::Mp3
+                                                                   : MediaOutputFamily::Flac;
+    if (output.family != family)
+        return "Actual media container does not match the requested output. Output was not published.";
+    for (const auto& codec : output.videoCodecs) {
+        MediaFormat format;
+        format.hasVideo = true;
+        format.videoCodec = codec;
+        if (!compatible(format, selection.container))
+            return "Actual video codec is incompatible with the requested container.";
+    }
+    for (const auto& codec : output.audioCodecs) {
+        MediaFormat format;
+        format.hasAudio = true;
+        format.audioCodec = codec;
+        if (!compatible(format, selection.container) ||
+            (extension == "m4a" && codec != "aac" && codec != "alac") ||
+            (extension == "opus" && codec != "opus") || (extension == "mp3" && codec != "mp3") ||
+            (extension == "flac" && codec != "flac"))
+            return "Actual audio codec is incompatible with the requested container.";
     }
     return {};
 }

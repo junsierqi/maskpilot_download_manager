@@ -105,6 +105,8 @@ def assets(muxer, directory):
              '-threads', '1', '-deadline', 'realtime', '-cpu-used', '8', '-c:a', 'libopus',
              directory / 'combined.webm'], cwd=directory, timeout=25)
     webm_dash = directory / 'webm-dash'
+    execute([muxer, '-v', 'error', '-y', '-i', directory / 'combined.webm', '-an', '-c:v', 'copy',
+             directory / 'silent.webm'])
     webm_dash.mkdir()
     execute([muxer, '-v', 'error', '-y', '-i', directory / 'combined.webm', '-c', 'copy',
              '-use_template', '1', '-use_timeline', '1', '-seg_duration', '1',
@@ -148,6 +150,34 @@ def inspect_case(client, parser, muxer, root, origin, options=(), environment=No
     assert any(value['codec_type'] == 'video' and value['width'] == 160 and value['height'] == 90 for value in streams)
     assert any(value['codec_type'] == 'audio' for value in streams)
     return inventory
+
+
+def actual_output_case(client, parser, muxer, root, origin):
+    """A real generic inventory has unknown audio; final local streams decide publication."""
+    probe = muxer.with_name('ffprobe.exe' if os.name == 'nt' else 'ffprobe')
+    for name, silent in (('silent.webm', True), ('combined.webm', False)):
+        case = root / ('actual-output-' + name)
+        info = json.loads(request(client, parser, muxer, case / 'inventory', origin.url(name), inspect=True).stdout)
+        chosen = next(item for item in info['formats'] if item['hasVideo'])
+        assert chosen['audioCodec'] == 'unknown', 'The independent generic-source precondition changed'
+        for mode, succeeds in (('video', silent), ('muxed', not silent)):
+            target = case / mode
+            response = request(client, parser, muxer, target, origin.url(name), '--media-mode', mode,
+                               '--media-format-id', chosen['id'], '--media-container', 'mkv',
+                               expected=0 if succeeds else 1)
+            output = target / 'selected.mkv'
+            with contextlib.closing(sqlite3.connect(target / 'data' / 'tasks.db')) as db:
+                state, = db.execute('SELECT state FROM tasks').fetchone()
+            if succeeds:
+                assert state == 9 and output.is_file()
+                streams = json.loads(execute([probe, '-v', 'error', '-show_streams', '-of', 'json', output]).stdout)['streams']
+                assert any(item['codec_type'] == 'video' for item in streams)
+                assert any(item['codec_type'] == 'audio' for item in streams) == (not silent)
+            else:
+                assert state == 13 and not output.exists(), 'Mismatched streams were published'
+                assert b'Actual media output does not match' in response.stderr, response.stderr[-1200:]
+                assert not list(target.glob('*.maskpilot-*.tmp')), 'Mismatched output reached staging'
+    print('PASS actual output verification refuses silent Muxed and mixed VideoOnly before publication')
 
 
 def argv_case(client, parser, muxer, root, origin):
@@ -485,6 +515,7 @@ def main():
         inventory = inspect_case(client, tool, muxer, direct, origin)
         print('PASS actual DASH inventory has two real video resolutions and selected audio/video output')
         extra_formats(client, tool, muxer, direct, origin, inventory)
+        actual_output_case(client, tool, muxer, root, origin)
         if args.scan_probe:
             completion_scan_case(client, tool, muxer, args.scan_probe.resolve(strict=True), root, origin)
         fallback_guard(client, tool, muxer, root, origin)

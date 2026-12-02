@@ -109,3 +109,47 @@ TEST(MediaSelection, InventoryRejectsDuplicatesUnsafeMetadataAndInvalidNumbers) 
     spec.kind = TransferKind::Media;
     EXPECT_TRUE(validateSpec(spec).empty());
 }
+TEST(MediaSelection, UnknownAudioVideoOnlyRemainsProvisionalButKnownAudioAndPairedVideoRefuse) {
+    using namespace maskpilot;
+    auto data = inventory();
+    data.formats.front().audioCodec = "unknown";
+    const MediaSelection choice{MediaSelectionMode::VideoOnly, "mux", "", MediaContainer::Mkv};
+    EXPECT_TRUE(validateMediaChoice(choice, data).empty());
+    EXPECT_FALSE(
+        validateMediaChoice({MediaSelectionMode::VideoAudio, "mux", "audio", MediaContainer::Mkv}, data)
+            .empty());
+    data.formats.front().audioCodec = "aac";
+    EXPECT_FALSE(validateMediaChoice(choice, data).empty());
+}
+TEST(MediaOutput, ActualStreamsMustMatchModeAndContainerBeforePublication) {
+    using namespace maskpilot;
+    const MediaOutputInfo silent{MediaOutputFamily::Matroska, {"vp9"}, {}};
+    const MediaOutputInfo mixed{MediaOutputFamily::Matroska, {"vp9"}, {"opus"}};
+    MediaSelection chosen{MediaSelectionMode::VideoOnly, "source", "", MediaContainer::Webm};
+    EXPECT_TRUE(validateMediaOutput(chosen, silent).empty());
+    EXPECT_FALSE(validateMediaOutput(chosen, mixed).empty());
+    chosen.mode = MediaSelectionMode::Muxed;
+    EXPECT_TRUE(validateMediaOutput(chosen, mixed).empty());
+    EXPECT_FALSE(validateMediaOutput(chosen, silent).empty());
+    chosen = {MediaSelectionMode::VideoAudio, "v", "a", MediaContainer::Mkv};
+    EXPECT_FALSE(validateMediaOutput(chosen, silent).empty());
+    EXPECT_TRUE(validateMediaOutput(chosen, mixed).empty());
+    chosen = {};
+    EXPECT_TRUE(validateMediaOutput(chosen, silent).empty());
+    EXPECT_FALSE(validateMediaOutput(chosen, {}).empty());
+    EXPECT_FALSE(validateMediaOutput(chosen, {MediaOutputFamily::Unknown, {"vp9"}, {}}).empty());
+    EXPECT_FALSE(validateMediaOutput(chosen, {MediaOutputFamily::Matroska, {"unknown"}, {}}).empty());
+    EXPECT_FALSE(
+        validateMediaOutput(chosen, {MediaOutputFamily::Matroska, std::vector<std::string>(65, "vp9"), {}})
+            .empty());
+    chosen = {MediaSelectionMode::Muxed, "source", "", MediaContainer::Mp4};
+    EXPECT_FALSE(validateMediaOutput(chosen, mixed).empty());
+    EXPECT_FALSE(validateMediaOutput(chosen, {MediaOutputFamily::Mp4, {"vp9"}, {"opus"}}).empty());
+    EXPECT_TRUE(validateMediaOutput(chosen, {MediaOutputFamily::Mp4, {"h264"}, {"aac"}}).empty());
+    chosen = {MediaSelectionMode::AudioOnly, "source", "", MediaContainer::Opus};
+    EXPECT_TRUE(validateMediaOutput(chosen, {MediaOutputFamily::Ogg, {}, {"opus"}}).empty());
+    EXPECT_FALSE(validateMediaOutput(chosen, {MediaOutputFamily::Ogg, {}, {"vorbis"}}).empty());
+    EXPECT_FALSE(validateMediaOutput(chosen, {MediaOutputFamily::Ogg, {"theora"}, {"opus"}}).empty());
+    EXPECT_TRUE(validateMediaOutput({}, {MediaOutputFamily::Mp4, {}, {"aac"}}, true).empty());
+    EXPECT_FALSE(validateMediaOutput({}, {MediaOutputFamily::Mp4, {"h264"}, {"aac"}}, true).empty());
+}

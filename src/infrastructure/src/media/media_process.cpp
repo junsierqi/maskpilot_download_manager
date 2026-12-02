@@ -71,7 +71,6 @@ void validateRequest(const DownloadSpec& spec) {
     if (auto error = validateProxy(copy, true); !error.empty())
         throw std::invalid_argument(error);
 }
-namespace {
 std::filesystem::path ownedGuardDirectory() {
 #ifdef _WIN32
     std::array<wchar_t, 32768> module{};
@@ -108,6 +107,7 @@ std::filesystem::path ownedGuardDirectory() {
     }
     throw std::runtime_error("Media safety components are missing. Repair the application installation.");
 }
+namespace {
 QByteArray quoted(const QByteArray& value) {
     for (const auto ch : value)
         if (static_cast<unsigned char>(ch) < 32 || ch == 127)

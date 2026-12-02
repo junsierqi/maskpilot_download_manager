@@ -24,6 +24,7 @@ class ProcessTree final {
     bool adapterReady() const;
 };
 QString pathString(const std::filesystem::path&);
+std::filesystem::path ownedGuardDirectory();
 QStringList commonArguments();
 void validateRequest(const DownloadSpec&);
 QByteArray privateInput(const DownloadSpec&);
