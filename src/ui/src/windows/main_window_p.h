@@ -60,6 +60,9 @@
 #include <windows.h>
 #endif
 namespace maskpilot {
+namespace ui {
+struct BatchDownloadState;
+}
 #ifdef _WIN32
 inline QString systemExecutable(const wchar_t* name) {
     wchar_t directory[32768];
@@ -111,6 +114,7 @@ struct MainWindow::Impl {
     std::int64_t lastQueueRefresh = 0;
     struct ImportBatch;
     std::shared_ptr<ImportBatch> pendingImport;
+    std::shared_ptr<ui::BatchDownloadState> pendingBatch;
     explicit Impl(MainWindow* w, DownloadService& s);
     QString t(const char* en, const char* zh) const;
     std::vector<Task> selected() const;

@@ -1,3 +1,4 @@
+#include "batch_download_dialog.h"
 #include "../models/task_list_codec.h"
 #include "../windows/main_window_p.h"
 #include <QHeaderView>
@@ -285,78 +286,24 @@ void MainWindow::Impl::continueImport() {
 }
 
 void MainWindow::Impl::batch() {
-    QDialog dialog(window);
-    const auto targetQueue = selectedQueueId();
-    dialog.resize(650, 510);
-    dialog.setWindowTitle(t("Batch standalone downloads", "批量独立下载"));
-    auto* layout = new QVBoxLayout(&dialog);
-    const auto foundQueue = std::find_if(knownQueues.begin(), knownQueues.end(),
-                                         [&](const auto& value) { return value.id == targetQueue; });
-    const auto queueName = foundQueue != knownQueues.end() ? qs(foundQueue->name) : t("Default", "默认队列");
-    auto* target = new QLabel(t("Adds paused tasks to %1, using standalone request settings.",
-                                "使用独立下载区的默认请求设置，加入“%1”并保持暂停。")
-                                  .arg(queueName));
-    target->setTextFormat(Qt::PlainText);
-    target->setWordWrap(true);
-    layout->addWidget(target);
-    auto* label =
-        new QLabel(t("One URL per line, or paste text containing links. A numeric template such as "
-                     "file{001..010}.zip is supported (up to 1000 links).",
-                     "每行一个地址，或粘贴含链接的文本。支持 file{001..010}.zip 数字模板（最多 1000 条）。"));
-    label->setWordWrap(true);
-    layout->addWidget(label);
-    auto* input = new QPlainTextEdit;
-    layout->addWidget(input);
-    auto* preview = new QPushButton(t("Extract & preview", "提取并预览"));
-    layout->addWidget(preview);
-    auto* output = new QListWidget;
-    layout->addWidget(output);
-    auto* buttons = new QDialogButtonBox;
-    auto* add = buttons->addButton(t("Add paused", "添加为暂停任务"), QDialogButtonBox::AcceptRole);
-    add->setEnabled(false);
-    buttons->addButton(QDialogButtonBox::Cancel);
-    layout->addWidget(buttons);
-    QObject::connect(preview, &QPushButton::clicked, &dialog, [&] {
-        output->clear();
-        QStringList links;
-        auto text = input->toPlainText();
-        QRegularExpression templateExpression(R"(\{(\d+)\.\.(\d+)\})");
-        for (auto line : text.split('\n', Qt::SkipEmptyParts)) {
-            auto match = templateExpression.match(line);
-            if (match.hasMatch()) {
-                auto begin = match.captured(1).toInt(), end = match.captured(2).toInt();
-                if (end < begin || end - begin >= 1000)
-                    continue;
-                for (int n = begin; n <= end && links.size() < 1000; ++n) {
-                    auto expanded = line;
-                    expanded.replace(match.capturedStart(), match.capturedLength(),
-                                     QString::number(n).rightJustified(match.captured(1).size(), '0'));
-                    links.append(expanded.trimmed());
-                }
-            } else {
-                auto matches = QRegularExpression(R"((?:https?|ftps?)://[^\s<>"']+)").globalMatch(line);
-                while (matches.hasNext() && links.size() < 1000)
-                    links.append(matches.next().captured());
-            }
-        }
-        links.removeDuplicates();
-        for (auto link : links)
-            if (QUrl(link).isValid())
-                output->addItem(link);
-        add->setEnabled(output->count() > 0);
-    });
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-        contextFilter->setCurrentIndex(contextFilter->findData("standalone"));
-        queueFilter->setCurrentIndex(queueFilter->findData(qs(targetQueue)));
-        for (int i = 0; i < output->count(); ++i) {
-            const auto url = output->item(i)->text();
-            auto spec = window->defaultSpec(url);
-            spec.startPaused = true;
-            window->enqueue(std::move(spec), {}, {}, false, targetQueue);
-        }
-        dialog.accept();
-    });
+    window->cancelCompletionCountdown();
+    if (!pendingBatch) {
+        pendingBatch = std::make_shared<ui::BatchDownloadState>();
+        pendingBatch->queueId = selectedQueueId();
+        const auto queue = std::find_if(knownQueues.begin(), knownQueues.end(),
+                                       [&](const auto& value) { return value.id == pendingBatch->queueId; });
+        pendingBatch->queueName = queue != knownQueues.end() ? qs(queue->name) : t("Default", "????");
+    }
+    ui::BatchDownloadDialog dialog(service, pendingBatch,
+                                   [this](QString source) { return window->defaultSpec(source); }, chinese,
+                                   window, mediaInspector);
     dialog.exec();
+    if (std::any_of(pendingBatch->rows.begin(), pendingBatch->rows.end(),
+                    [](const auto& row) { return !row.taskId.isEmpty(); })) {
+        contextFilter->setCurrentIndex(contextFilter->findData("standalone"));
+        queueFilter->setCurrentIndex(queueFilter->findData(qs(pendingBatch->queueId)));
+    }
+    if (pendingBatch->rows.empty() && pendingBatch->input.trimmed().isEmpty())
+        pendingBatch.reset();
 }
 } // namespace maskpilot

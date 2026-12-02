@@ -1,4 +1,5 @@
 #include "../dialogs/async_ui.h"
+#include "../dialogs/batch_download_dialog.h"
 #include "main_window_p.h"
 #include <QResizeEvent>
 #include <maskpilot/ui/site_project_dialog.h>
@@ -375,6 +376,7 @@ MainWindow::MainWindow(DownloadService& service, QWidget* parent)
     p.removeAction = addAction(p.t("Remove", "移除"), ui::Icon::Remove);
     p.detailAction = addAction(p.t("Details", "详情"), ui::Icon::Details);
     auto* batch = new QAction(ui::icon(ui::Icon::Batch), p.t("Batch downloads…", "批量下载…"), this);
+    batch->setObjectName("batchDownloadsAction");
     auto* settings = new QAction(ui::icon(ui::Icon::Settings), p.t("Settings…", "设置…"), this);
     settings->setObjectName("globalSettingsAction");
     auto* contexts =

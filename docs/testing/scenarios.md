@@ -43,6 +43,7 @@ Replace `<build>` with the current independent build directory; old binaries do 
 
 | Increment | Product path and boundaries |
 |---|---|
+| Standalone batch | `ctest --test-dir <build> -R 'BatchLinks\|BatchDownloadUi' --output-on-failure --no-tests=error`: mixed HTTP/FTP/magnet/ED2K paused persistence, selected queue, SFTP per-item trusted-pin editor, numeric/input limits, destination collisions, partial storage failure/retry and close-after-current-receipt. Real Qt/service/SQLite; injected repository faults test failure handling. These paused-add cases do not qualify live network transfers. Drafts and receipts survive reopening the batch window only within the running application; start a new batch to discard the draft without deleting saved tasks. |
 | Explicit-origin authenticated media | `ctest --test-dir <build> -R 'MediaAuthenticated\|MediaOrigins\|authenticated_media_product_path\|media_origins_product_path' --output-on-failure --no-tests=error`: local MP4/HLS/DASH, actual Qt/auth proxies, no persisted secrets, origin/redirect isolation, anonymous origins, zero unapproved connections; not real login sites |
 | Explicit POST | `ctest --test-dir <build> -R 'HttpPost\|http_post_product_path' --output-on-failure --no-tests=error`: single request/body/method/cancel/no-retry/files; browser POST bodies stay in-browser |
 | SFTP | `ctest --test-dir <build> -R 'Sftp\|sftp_product_path' --output-on-failure --no-tests=error`: real local SSH, bad pin, password/encrypted keys/proxies/resume/restart/budget/scan, no auto-trust |
