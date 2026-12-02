@@ -123,6 +123,7 @@ int main(int argc, char** argv) {
             // Secondary project storage must not disable the existing native download manager.
         }
         maskpilot::MainWindow window(service);
+        window.setFtpDirectoryInspector(maskpilot::makeFtpDirectoryInspector());
         if (projects)
             window.setSiteProjectService(*projects);
         else

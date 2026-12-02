@@ -41,6 +41,15 @@ Site projects reuse the download coordinator and an atomic manifest for preview,
 
 Standalone source extraction lives in `src/ui/src/models/batch_links.*`; the private `BatchDownloadDialog` reuses `AddDownloadDialog` and sequential `DownloadService::add` futures. MainWindow owns the transient draft, stable request IDs and acknowledged rows across dialog reopening. Accepted draft credentials are released after durable receipt; no additional engine, credential store or persisted batch is introduced. Clipboard/drop share this bounded input path. URL updates use the coordinator's request wrapper, validate a copy, persist before committing live state, and return an explicit future; the UI never infers durability from a changed snapshot alone.
 
+FTP directory discovery uses the application `ftp_directory` contract and the
+existing native remote-file adapter's TLS/proxy configuration. A private Qt dialog
+owns a cancellable discovery worker; only a complete bounded MLSD tree reaches
+MainWindow's retained batch review. Each file remains an ordinary independently
+scheduled task with existing persistence, recovery, scan and publication gates.
+There is no second transfer engine or directory-task schema. Listing creates no
+filesystem output or tasks; empty directories and whole-tree atomicity are outside
+this flow.
+
 ## Platform and validation boundaries
 
 Platform differences live mainly in native dependencies, credential vaults, process lifetime, and publication adapters. Windows uses Credential Manager/job objects; Linux uses Secret Service/session/pidfd protection; macOS has Keychain, EOF guardian, and exclusive publication code, with compilation and selected core/platform paths qualified on macOS 15 arm64/x86_64; visual, clean-deployment, and formal release checks remain separate. No plaintext vault fallback is provided. Helpers must be trusted; lifetime controls are not a hostile-code sandbox.

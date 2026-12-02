@@ -181,3 +181,14 @@ Adaptive HTTP acceptance waits for the designated slow tail to appear as a commi
 Restart readiness additionally seeds stale legacy/admin tokens before exclusively locking the actual database. The desktop must retire both previous tokens under its instance lock before initialization, keep them absent while storage is blocked, and publish distinct fresh valid tokens only after startup succeeds. The owned blocker and future-database byte checks remain unchanged. The scoped bridge fixture retains its real stop/reopen, ownership and lost-secret assertions and reports public failure reasons.
 
 The adaptive origin now establishes a real stalled-tail condition rather than relying on fixed sleeps to make one worker slower. After one block of each designated initial tail, an owned event waits up to 10 seconds for an actual child Range; the original 15-second observation limit and final request/digest/slot/recovery assertions remain unchanged. Cleanup releases these owned waiters. Child responses retain their existing pacing so committed layout observation remains observable.
+
+## FTP directory review
+
+`ctest --test-dir <build> -R 'FtpDirectory|BatchDownloadUi|FtpTransfer' --output-on-failure --no-tests=error`
+exercises bounded MLSD parsing, genuine nested plain/explicit/implicit TLS listing
+and child transfers, UTF-8/spaced/empty files, persisted paused tasks, cancellation,
+invalid names/types, size/depth refusal, login/TLS failure and explicit proxy refusal.
+Qt tests exercise the actual Tools action, selected queue, batch receipts and
+cancellable discovery; injected discovery input is distinct from native protocol
+acceptance. Listings create no tasks or output directories. Controlled local
+servers do not qualify every public server or legacy LIST dialect.

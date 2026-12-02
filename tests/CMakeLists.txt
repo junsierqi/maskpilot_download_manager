@@ -1,6 +1,8 @@
 add_executable(maskpilot_tests unit/domain_test.cpp integration/engine_test.cpp integration/credential_vault_test.cpp integration/context_test.cpp unit/context_ui_test.cpp unit/task_list_test.cpp)
 target_sources(maskpilot_tests PRIVATE unit/ed2k_test.cpp unit/ed2k_ui_test.cpp)
 target_sources(maskpilot_tests PRIVATE unit/batch_links_test.cpp unit/batch_download_ui_test.cpp)
+target_sources(maskpilot_tests PRIVATE unit/ftp_directory_test.cpp integration/ftp_directory_test.cpp
+    unit/ftp_directory_ui_test.cpp)
 target_sources(maskpilot_tests PRIVATE integration/ed2k_test.cpp)
 add_executable(maskpilot_ed2k_probe support/ed2k_probe.cpp)
 target_link_libraries(maskpilot_ed2k_probe PRIVATE maskpilot_infrastructure)

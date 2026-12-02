@@ -7,6 +7,7 @@ import argparse
 from contextlib import closing
 import datetime
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -52,6 +53,8 @@ class Server(socketserver.ThreadingTCPServer):
         self.transfers = []
         self.rest_rejections = 0
         self.modified = '20260101000000'
+        self.directory_mode = False
+        self.listings = {}
         self.files = {name: DATA for name in ['file.bin', 'slow.bin', 'norest.bin', 'auth.bin',
                                              'changed.bin', 'unknown.bin', 'short.bin', '中文.bin']}
         self.files['empty.bin'] = b''
@@ -86,6 +89,7 @@ class Handler(socketserver.BaseRequestHandler):
             user = ''
             logged_in = False
             last_name = ''
+            cwd = ''
 
             def reply(value):
                 control.sendall((value + '\r\n').encode('utf-8'))
@@ -106,6 +110,8 @@ class Handler(socketserver.BaseRequestHandler):
                 # Never retain the password, including in fixture diagnostics.
                 self.server.commands.append((verb, '' if verb == 'PASS' else argument))
                 name = argument.lstrip('/')
+                if self.server.directory_mode:
+                    name = (cwd + '/' + name).strip('/')
                 if verb == 'AUTH':
                     if self.server.mode != 'explicit' or isinstance(control, ssl.SSLSocket):
                         reply('502 TLS not available')
@@ -129,6 +135,9 @@ class Handler(socketserver.BaseRequestHandler):
                     reply('211-Features\r\n SIZE\r\n MDTM\r\n REST STREAM\r\n UTF8\r\n211 End')
                 elif verb == 'PWD':
                     reply('257 "/" is the current directory')
+                elif verb == 'CWD' and self.server.directory_mode:
+                    cwd = argument.strip('/') if argument.startswith('/') else (cwd + '/' + argument).strip('/')
+                    reply('250 Directory changed')
                 elif verb in ['TYPE', 'OPTS', 'CWD', 'PBSZ']:
                     reply('200 Accepted')
                 elif verb == 'PROT':
@@ -177,8 +186,10 @@ class Handler(socketserver.BaseRequestHandler):
                     else:
                         offset = int(argument)
                         reply('350 Restart accepted')
-                elif verb == 'RETR':
-                    if name not in self.server.files or (name == 'auth.bin' and user != USER):
+                elif verb in ['RETR', 'MLSD']:
+                    listing = verb == 'MLSD'
+                    source = self.server.listings if listing else self.server.files
+                    if name not in source or (name == 'auth.bin' and user != USER):
                         reply('550 File unavailable')
                         continue
                     if self.server.mode != 'plain' and not protected:
@@ -220,7 +231,7 @@ class Handler(socketserver.BaseRequestHandler):
                                     self.server.next_control_context = None
                                 reply(self.server.tls_reuse_reply)
                                 continue
-                        body = self.server.files[name]
+                        body = source[name]
                         if name == 'short.bin':
                             body = body[:len(body) // 2]
                         for start in range(offset, len(body), 32768):
@@ -229,6 +240,8 @@ class Handler(socketserver.BaseRequestHandler):
                                 receipt['sentBytes'] += min(32768, len(body) - start)
                             if name in ['slow.bin', 'norest.bin']:
                                 time.sleep(.004)
+                            if listing and name == 'slow':
+                                time.sleep(.1)
                         if name == 'changed.bin':
                             self.server.modified = '20260102000000'
                         if isinstance(data, ssl.SSLSocket):
@@ -640,8 +653,34 @@ if __name__ == '__main__':
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--exercise', type=Path)
     action.add_argument('--serve', action='store_true', help='Print one local URL; stop when stdin closes.')
+    action.add_argument('--serve-directory', choices=['plain', 'explicit', 'implicit'])
     options = parser.parse_args()
-    if options.serve:
+    if options.serve_directory:
+        with tempfile.TemporaryDirectory(prefix='maskpilot-ftp-directory-') as temporary:
+            root = Path(temporary)
+            certificate, key = certificates(root)
+            server = Server(options.serve_directory, certificate, key)
+            server.directory_mode = True
+            server.files = {'tree/a file.bin': b'root-file', 'tree/sub/中文.bin': b'nested-file',
+                            'tree/sub/empty.bin': b''}
+            server.listings = {
+                'tree': b'type=cdir; .\r\ntype=dir; sub\r\ntype=dir; empty\r\ntype=file;size=9; a file.bin\r\n',
+                'tree/sub': 'type=pdir; ..\r\ntype=file;size=11; 中文.bin\r\ntype=file;size=0; empty.bin\r\n'.encode(),
+                'tree/empty': b'',
+                'unsafe': b'type=file;size=1; ../escape.bin\r\n',
+                'linked': b'type=OS.unix=slink; link\r\n',
+                'oversized': b'type=file;size=1; ' + b'x' * (1024 * 1024),
+                'slow': b'type=file;size=1; ' + b'x' * (1024 * 1024 - 32),
+                'many': b''.join(f'type=file;size=0; f{i}.bin\r\n'.encode() for i in range(1001)),
+            }
+            for depth in range(10):
+                server.listings['deep' + '/child' * depth] = b'type=dir; child\r\n'
+            try:
+                print(json.dumps({'url': server.url('tree/'), 'ca': str(certificate)}), flush=True)
+                sys.stdin.buffer.read()
+            finally:
+                server.close()
+    elif options.serve:
         server = Server()
         try:
             print(server.url('file.bin'), flush=True)

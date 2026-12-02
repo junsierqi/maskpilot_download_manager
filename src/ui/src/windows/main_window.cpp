@@ -1,5 +1,6 @@
 #include "../dialogs/async_ui.h"
 #include "../dialogs/batch_download_dialog.h"
+#include "../dialogs/ftp_directory_dialog.h"
 #include "../models/batch_links.h"
 #include "main_window_p.h"
 #include <QResizeEvent>
@@ -539,6 +540,41 @@ MainWindow::MainWindow(DownloadService& service, QWidget* parent)
     file->addAction(p.t("Quit", "退出"), QKeySequence("Ctrl+Q"), this, &MainWindow::requestQuit);
     auto* tools = menuBar()->addMenu(p.t("Tools", "工具"));
     tools->addAction(batch);
+    p.ftpDirectoryAction =
+        tools->addAction(p.t("FTP directory downloads…", "FTP 目录下载…"), this, [this, &p] {
+            cancelCompletionCountdown();
+            if (p.pendingBatch && (!p.pendingBatch->rows.empty() || !p.pendingBatch->input.isEmpty())) {
+                QMessageBox::information(
+                    this, p.t("Batch already open", "已有批次"),
+                    p.t("Finish or discard the existing batch before listing a directory.",
+                        "请先完成或丢弃现有批次，再列出目录。"));
+                return;
+            }
+            auto spec = defaultSpec("ftp://");
+            spec.destination = spec.destination.parent_path();
+            ui::FtpDirectoryDialog discovery(spec, p.ftpDirectoryInspector, p.chinese, this);
+            if (discovery.exec() != QDialog::Accepted)
+                return;
+            auto files = discovery.takeFiles();
+            if (files.empty())
+                return;
+            p.pendingBatch = std::make_shared<ui::BatchDownloadState>();
+            p.pendingBatch->queueId = p.selectedQueueId();
+            const auto queue = std::find_if(p.knownQueues.begin(), p.knownQueues.end(),
+                                            [&](const auto& q) { return q.id == p.pendingBatch->queueId; });
+            p.pendingBatch->queueName =
+                queue == p.knownQueues.end() ? p.t("Default", "默认队列") : qs(queue->name);
+            for (auto& file : files) {
+                ui::BatchDownloadRow row;
+                row.source = qs(file.url);
+                row.destination = pathString(file.destination);
+                row.spec = std::move(file);
+                p.pendingBatch->rows.push_back(std::move(row));
+            }
+            p.batch();
+        });
+    p.ftpDirectoryAction->setObjectName("ftpDirectoryAction");
+    p.ftpDirectoryAction->setEnabled(false);
     tools->addAction(queues);
     tools->addAction(contexts);
     tools->addSeparator();
@@ -932,6 +968,10 @@ void MainWindow::setSiteProjectUnavailable() {
         impl_->projectsAction->setToolTip(message);
     statusBar()->showMessage(message);
     cancelCompletionCountdown();
+}
+void MainWindow::setFtpDirectoryInspector(FtpDirectoryInspectionFunction inspector) {
+    impl_->ftpDirectoryInspector = std::move(inspector);
+    impl_->ftpDirectoryAction->setEnabled(static_cast<bool>(impl_->ftpDirectoryInspector));
 }
 void MainWindow::newDownload(QString url) {
     if (url.isEmpty()) {

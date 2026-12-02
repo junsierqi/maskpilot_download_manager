@@ -4,6 +4,12 @@ IDs follow the development blueprint. An implementation does not qualify every p
 
 ## Current coverage
 
+The standalone FTP directory flow discovers bounded MLSD trees and sends files,
+with relative paths preserved, to existing paused batch review. It does not add
+parallel FTP segments, empty-directory replication or atomic whole-tree publishing.
+Kad/public ED2K qualification, richer BT administration and selected real-site
+qualification remain separate ordered implementation items.
+
 The candidate covers core downloading but **does not complete the original full product goal**. An entry point alone cannot mark a blueprint item complete. Remaining work below requires implementation/independent acceptance, not an assumption that the user cancelled it.
 
 | Capability | Implemented | Remaining |

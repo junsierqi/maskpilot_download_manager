@@ -3,6 +3,7 @@
 #include <QMainWindow>
 #include <functional>
 #include <maskpilot/application/download_service.h>
+#include <maskpilot/application/ftp_directory.h>
 #include <memory>
 
 namespace maskpilot {
@@ -19,6 +20,7 @@ class MainWindow final : public QMainWindow {
                  std::string queueId = defaultQueueId);
     void requestQuit();
     void setMediaInspector(MediaInspectionFunction);
+    void setFtpDirectoryInspector(FtpDirectoryInspectionFunction);
     void setSiteProjectService(SiteProjectService&,
                                std::function<void(const std::filesystem::path&)> opener = {});
     void setSiteProjectUnavailable();

@@ -1,6 +1,7 @@
 #pragma once
 #include <maskpilot/application/completion_scan.h>
 #include <maskpilot/application/download_context.h>
+#include <maskpilot/application/ftp_directory.h>
 #include <maskpilot/application/ports.h>
 #include <maskpilot/application/queue.h>
 #include <maskpilot/application/site_content.h>
@@ -22,6 +23,7 @@ std::shared_ptr<IQueueCivilTime> makeQueueCivilTime();
 std::unique_ptr<ITaskRepository> makeSqliteRepository(const std::filesystem::path& path);
 std::unique_ptr<ITransferTransport> makeCurlTransfer();
 std::unique_ptr<ITransferTransport> makeFtpTransfer();
+FtpDirectoryInspectionFunction makeFtpDirectoryInspector();
 std::unique_ptr<ITransferTransport> makeSftpTransfer();
 std::unique_ptr<ITransferTransport> makeLiveTransfer();
 std::unique_ptr<ITransferTransport> makeUnifiedTransfer();

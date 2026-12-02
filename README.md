@@ -126,7 +126,7 @@ Rolling mode continuously counts active reservations. Confirmed payload remains 
 
 Enter `ftp://`/`ftps://` and configure login, active mode, and private CA on FTP / FTPS. `ftp://` defaults to cleartext/passive; require explicit TLS for AUTH TLS. `ftps://` uses implicit TLS. Certificates/hostnames are always checked, without cleartext downgrade. Never embed login in URLs. Credentials are not saved; reenter after restart.
 
-FTP uses one data connection. REST resume requires expected SHA-256 and matching URL/size/modification time/TLS mode, with final digest verification. Refused resume or insufficient identity restarts safely. File downloads only: no upload/remote directory browser. Extension interception remains HTTP/HTTPS.
+FTP uses one data connection. REST resume requires expected SHA-256 and matching URL/size/modification time/TLS mode, with final digest verification. Refused resume or insufficient identity restarts safely. File transfers remain single-stream; directory discovery is available through the desktop review flow below. No uploads or general remote file manager. Extension interception remains HTTP/HTTPS.
 
 On Windows, an explicit 425/522 data-session resumption refusal before new payload permits one retry with verified TLS 1.2. Normal negotiation remains unchanged; generic errors, certificate failures, and partial payloads do not authorize this transition. REST restart and TLS compatibility are independent, with at most three local transfer negotiations; configured task retries still apply.
 
@@ -135,6 +135,25 @@ maskpilot_cli ftp://example.test/file.zip C:/Downloads/file.zip C:/Downloads/sta
 ```
 
 Prefer desktop password fields; command arguments may be visible in process listings/history.
+
+### FTP directory review
+
+Use **Tools > FTP directory downloads** to select an FTP/FTPS source directory and
+the local root under which its contents should be saved. **Login, TLS and proxy
+settings** opens the existing request editor. **List and review files** lists the
+complete bounded tree without creating tasks or output directories. The next
+batch window preserves relative paths and lets you edit requests before adding
+ordinary paused tasks to the selected queue. Resume them through the task list.
+Saved receipts and retries follow the normal batch flow; credentials are memory-only.
+
+The server must support machine-readable `MLSD`; unsupported listings, links,
+unsafe/conflicting names and incomplete traversal fail explicitly. Limits are
+1000 files, 1024 directories, eight subdirectory levels, 1 MiB per listing,
+8 MiB combined listings and two minutes for discovery. Empty directories are not
+copied. Files complete independently; this is not atomic whole-directory publication.
+Existing files are preserved by normal per-task destination reservation/publication.
+No legacy `LIST` dialect guessing, FTP multi-connection segmentation or `ftpes://`
+alias is added; use `ftp://` with explicit TLS or `ftps://` for implicit TLS.
 
 ## SFTP
 

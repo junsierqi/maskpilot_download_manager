@@ -593,4 +593,114 @@ std::unique_ptr<ITransferTransport> makeFtpTransfer() {
 std::unique_ptr<ITransferTransport> makeSftpTransfer() {
     return std::make_unique<RemoteFileTransfer>(TransferKind::Sftp);
 }
+FtpDirectoryInspectionFunction makeFtpDirectoryInspector() {
+    return [](const DownloadSpec& request, std::stop_token stop) {
+        const auto checkOutput = [](const DownloadSpec& value) {
+            validateFtpDirectoryRequest(value);
+#ifdef _WIN32
+            for (auto path = std::filesystem::absolute(value.destination).lexically_normal(); !path.empty();) {
+                const auto attributes = GetFileAttributesW(path.c_str());
+                if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+                    throw std::invalid_argument("FTP output ancestors cannot be junctions or reparse points.");
+                const auto parent = path.parent_path();
+                if (parent == path)
+                    break;
+                path = parent;
+            }
+#endif
+        };
+        checkOutput(request);
+        network::initializeCurl();
+        TransferControl control;
+        std::stop_callback cancelled(stop, [&] { control.cancel = true; });
+        const auto deadline = Clock::now() + std::chrono::minutes(2);
+        struct Directory {
+            std::string url, relative;
+            int depth = 0;
+        };
+        auto root = request.url;
+        if (!root.ends_with('/'))
+            root += '/';
+        std::vector<Directory> pending{{root, {}, 0}};
+        std::vector<DownloadSpec> files;
+        std::size_t directoryCount = 1, listingBytes = 0;
+        while (!pending.empty()) {
+            if (stop.stop_requested())
+                throw std::runtime_error("FTP directory discovery cancelled.");
+            if (Clock::now() >= deadline)
+                throw std::runtime_error("FTP directory discovery exceeded two minutes.");
+            auto directory = std::move(pending.back());
+            pending.pop_back();
+            Easy easy;
+            auto spec = request;
+            spec.url = directory.url;
+            configure(easy.value, spec, control);
+            const auto remaining = std::chrono::duration_cast<std::chrono::seconds>(deadline - Clock::now());
+            option(easy.value, CURLOPT_TIMEOUT,
+                   static_cast<long>(std::clamp<std::int64_t>(remaining.count(), 1, 30)));
+            option(easy.value, CURLOPT_CUSTOMREQUEST, "MLSD");
+            std::string listing;
+            option(
+                easy.value, CURLOPT_WRITEFUNCTION,
+                +[](char* bytes, size_t size, size_t count, void* data) -> size_t {
+                    auto& text = *static_cast<std::string*>(data);
+                    if (count && size > std::numeric_limits<size_t>::max() / count)
+                        return 0;
+                    const auto length = size * count;
+                    if (length > maxFtpDirectoryListingBytes - text.size())
+                        return 0;
+                    try {
+                        text.append(bytes, length);
+                    } catch (...) {
+                        return 0;
+                    }
+                    return length;
+                });
+            option(easy.value, CURLOPT_WRITEDATA, &listing);
+            const auto result = perform(easy.value, control);
+            if (stop.stop_requested())
+                throw std::runtime_error("FTP directory discovery cancelled.");
+            if (result != CURLE_OK)
+                throw std::runtime_error("FTP directory discovery failed (MLSD required): " +
+                                         std::string(curl_easy_strerror(result)));
+            listingBytes += listing.size();
+            if (listingBytes > 8 * maxFtpDirectoryListingBytes)
+                throw std::runtime_error("FTP directory listings exceed 8 MiB.");
+            for (const auto& entry : parseFtpDirectoryListing(listing)) {
+                const auto relative = directory.relative + entry.name;
+                if (relative.size() > 8192)
+                    throw std::runtime_error("FTP directory path is too long.");
+                auto* escaped =
+                    curl_easy_escape(easy.value, entry.name.c_str(), static_cast<int>(entry.name.size()));
+                if (!escaped)
+                    throw std::runtime_error("Cannot encode FTP directory entry.");
+                const auto url = directory.url + escaped;
+                curl_free(escaped);
+                if (entry.directory) {
+                    if (directory.depth >= 8 || ++directoryCount > 1024)
+                        throw std::runtime_error("FTP tree exceeds depth 8 or 1024 directories.");
+                    pending.push_back({url + '/', relative + '/', directory.depth + 1});
+                } else {
+                    if (files.size() >= maxFtpDirectoryFiles)
+                        throw std::runtime_error("FTP directory exceeds 1000 files; narrow the source.");
+                    auto child = request;
+                    child.kind = TransferKind::Ftp;
+                    child.url = url;
+                    child.destination =
+                        request.destination /
+                        std::filesystem::path(std::u8string(relative.begin(), relative.end()));
+                    child.startPaused = true;
+                    auto directoryRequest = request;
+                    directoryRequest.destination = child.destination.parent_path();
+                    checkOutput(directoryRequest);
+                    if (const auto error = validateSpec(child); !error.empty())
+                        throw std::runtime_error(error);
+                    files.push_back(std::move(child));
+                }
+            }
+        }
+        std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) { return a.url < b.url; });
+        return files;
+    };
+}
 } // namespace maskpilot

@@ -77,6 +77,8 @@ struct MainWindow::Impl {
     MainWindow* window;
     DownloadService& service;
     MediaInspectionFunction mediaInspector;
+    FtpDirectoryInspectionFunction ftpDirectoryInspector;
+    QAction* ftpDirectoryAction = nullptr;
     SiteProjectService* projects = nullptr;
     bool projectsUnavailable = false;
     std::function<void(const std::filesystem::path&)> projectOpener;
