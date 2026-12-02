@@ -201,8 +201,10 @@ bool readOptions(maskpilot::DownloadSpec& spec, int argc, char** argv, int start
                     spec.mediaSelection.container = Container::Flac;
                 else
                     throw std::invalid_argument("Unknown media output container.");
-            } else if (option == "--ed2k-server" || option == "--ed2k-source") {
-                auto& endpoints = option == "--ed2k-server" ? spec.ed2k.servers : spec.ed2k.sources;
+            } else if (option == "--ed2k-server" || option == "--ed2k-source" || option == "--ed2k-kad") {
+                auto& endpoints = option == "--ed2k-server"   ? spec.ed2k.servers
+                                  : option == "--ed2k-source" ? spec.ed2k.sources
+                                                              : spec.ed2k.kadNodes;
                 if (endpoints.size() >= maskpilot::maxEd2kSources)
                     throw std::invalid_argument("Too many ED2K endpoints.");
                 endpoints.push_back(maskpilot::parseEd2kEndpoint(value, option == "--ed2k-server"));
@@ -380,6 +382,7 @@ int runClient(int argc, char** argv) {
                      "--allow-anonymous explicitly clears it when no source credentials are supplied.\n";
         std::cout
             << "ED2K: quoted ed2k:// file URI; repeat --ed2k-server HOST:PORT or --ed2k-source HOST:PORT.\n";
+        std::cout << "Kad source lookup: repeat --ed2k-kad IPv4:UDP_PORT; direct route only.\n";
         std::cout << "Torrent: local.torrent or magnet:? URI, destination is a new directory.\n"
                      "         --choose-files --select-files 0,2 --all-files --seed --no-seed --upload-limit "
                      "BYTES\n"

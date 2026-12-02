@@ -5,11 +5,14 @@
 #include <QJsonObject>
 #include <algorithm>
 #include <chrono>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <maskpilot/application/download_service.h>
+#include <maskpilot/domain/kad.h>
 #include <maskpilot/infrastructure/adapters.h>
 #include <maskpilot/infrastructure/ed2k_engine.h>
+#include <random>
 #include <thread>
 
 namespace {
@@ -59,8 +62,9 @@ int main(int argc, char** argv) {
     QCoreApplication application(argc, argv);
     QCommandLineParser parser;
     parser.addHelpOption();
-    for (const auto* name : {"url", "destination", "work", "task-id", "source", "server", "quota", "rate",
-                             "timeout-ms", "pause-at", "sha256", "proxy", "connections"})
+    for (const auto* name :
+         {"url", "destination", "work", "task-id", "source", "server", "quota", "rate", "timeout-ms",
+          "pause-at", "sha256", "proxy", "connections", "kad-node", "kad-nodes-file"})
         parser.addOption({QString::fromLatin1(name), QString::fromLatin1(name), "value"});
     parser.addOption({"service", "Exercise the unified service with parallel tasks."});
     parser.addOption({"reject-scan", "Reject the completion scan."});
@@ -80,6 +84,23 @@ int main(int argc, char** argv) {
             options.sources.push_back(endpoint(value));
         for (const auto& value : parser.values("server"))
             options.servers.push_back(endpoint(value));
+        for (const auto& value : parser.values("kad-node"))
+            options.kadNodes.push_back(endpoint(value));
+        if (parser.isSet("kad-nodes-file")) {
+            std::ifstream input(path(parser.value("kad-nodes-file")), std::ios::binary);
+            std::vector<std::uint8_t> bytes(1024 * 1024 + 1);
+            if (!input)
+                throw std::invalid_argument("Cannot open Kad bootstrap file.");
+            input.read(reinterpret_cast<char*>(bytes.data()), bytes.size());
+            bytes.resize(static_cast<std::size_t>(input.gcount()));
+            auto nodes = maskpilot::parseKadBootstrapFile(bytes);
+            std::mt19937 random(std::random_device{}());
+            std::shuffle(nodes.begin(), nodes.end(), random);
+            if (nodes.size() > maskpilot::maxEd2kSources)
+                nodes.resize(maskpilot::maxEd2kSources);
+            options.kadNodes.insert(options.kadNodes.end(), nodes.begin(), nodes.end());
+        }
+        task.spec.ed2k = options;
         if (parser.isSet("service")) {
             std::filesystem::create_directories(work);
             auto store = maskpilot::makeSqliteStore(work / "tasks.db");

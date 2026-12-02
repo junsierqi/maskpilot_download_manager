@@ -20,6 +20,15 @@ struct Ed2kResources : std::enable_shared_from_this<Ed2kResources> {
     std::mutex mutex;
     std::map<std::string, Endpoint> endpoints;
     std::map<std::string, std::chrono::steady_clock::time_point> indexRequests;
+    std::chrono::steady_clock::time_point nextKadSend{};
+    bool allowKadSend() {
+        std::lock_guard lock(mutex);
+        const auto now = std::chrono::steady_clock::now();
+        if (now < nextKadSend)
+            return false;
+        nextKadSend = now + std::chrono::milliseconds(250);
+        return true;
+    }
     std::shared_ptr<void> tryPeer(const std::string& key, const std::string& task, bool index = false) {
         {
             std::lock_guard lock(mutex);

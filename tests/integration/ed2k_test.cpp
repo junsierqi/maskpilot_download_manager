@@ -326,6 +326,7 @@ TEST(Ed2kProduct, UpgradeSchema19AndRoundTripOptionsWithoutReorderingColumns) {
     task.spec.kind = TransferKind::Ed2k;
     task.spec.ed2k.servers = {parseEd2kEndpoint("index.example:4661", true)};
     task.spec.ed2k.sources = {parseEd2kEndpoint("127.0.0.1:42:128:11223344556677889900112233445566")};
+    task.spec.ed2k.kadNodes = {parseEd2kEndpoint("127.0.0.1:4672")};
     task.state = TaskState::RemoteQueued;
     {
         auto store = makeSqliteStore(database);
@@ -366,6 +367,53 @@ TEST(Ed2kProduct, RemovalPreservesForeignStageAndPublishedFile) {
     EXPECT_TRUE(service.snapshot().empty());
     EXPECT_TRUE(std::filesystem::exists(stage));
     EXPECT_TRUE(std::filesystem::exists(spec.destination));
+}
+TEST(Ed2kProduct, UpgradeSchema20PreservesTasksAndBacksUpBeforeKadColumn) {
+    QTemporaryDir temporary;
+    const auto root = path(temporary), database = root / "tasks.db";
+    auto task = sample(root);
+    task.spec.kind = TransferKind::Ed2k;
+    task.spec.ed2k.servers = {parseEd2kEndpoint("index.example:4661", true)};
+    task.state = TaskState::Paused;
+    {
+        auto store = makeSqliteStore(database);
+        store.tasks->save(task);
+    }
+    sqlite3* raw = nullptr;
+    ASSERT_EQ(sqlite3_open(database.string().c_str(), &raw), SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(raw, "ALTER TABLE tasks DROP COLUMN ed2k_kad_nodes; PRAGMA user_version=20;",
+                           nullptr, nullptr, nullptr),
+              SQLITE_OK);
+    ASSERT_EQ(sqlite3_close(raw), SQLITE_OK);
+    {
+        auto store = makeSqliteStore(database);
+        const auto original = store.tasks->load();
+        ASSERT_EQ(original.size(), 1);
+        EXPECT_EQ(original[0].spec.ed2k, task.spec.ed2k);
+        EXPECT_EQ(original[0].spec.destination, task.spec.destination);
+        task.spec.ed2k.kadNodes = {parseEd2kEndpoint("127.0.0.1:4672")};
+        store.tasks->save(task);
+        auto invalid = task;
+        invalid.spec.proxy = "http://127.0.0.1:1";
+        EXPECT_THROW(store.tasks->save(invalid), std::invalid_argument);
+    }
+    const auto loaded = makeSqliteRepository(database)->load();
+    ASSERT_EQ(loaded.size(), 1);
+    EXPECT_EQ(loaded[0].spec.ed2k, task.spec.ed2k);
+    EXPECT_TRUE(loaded[0].spec.proxy.empty());
+    bool backup = false;
+    for (const auto& file : std::filesystem::directory_iterator(root))
+        if (file.path().filename().string().find(".before-v21-") != std::string::npos) {
+            backup = true;
+            ASSERT_EQ(sqlite3_open(file.path().string().c_str(), &raw), SQLITE_OK);
+            sqlite3_stmt* version = nullptr;
+            ASSERT_EQ(sqlite3_prepare_v2(raw, "PRAGMA user_version", -1, &version, nullptr), SQLITE_OK);
+            ASSERT_EQ(sqlite3_step(version), SQLITE_ROW);
+            EXPECT_EQ(sqlite3_column_int(version, 0), 20);
+            sqlite3_finalize(version);
+            sqlite3_close(raw);
+        }
+    EXPECT_TRUE(backup);
 }
 
 TEST(Ed2kProduct, RecoveryPausesActiveRemoteQueueAndRetainsSources) {

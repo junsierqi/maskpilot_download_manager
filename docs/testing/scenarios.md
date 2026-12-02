@@ -192,3 +192,14 @@ Qt tests exercise the actual Tools action, selected queue, batch receipts and
 cancellable discovery; injected discovery input is distinct from native protocol
 acceptance. Listings create no tasks or output directories. Controlled local
 servers do not qualify every public server or legacy LIST dialect.
+
+## Kad source discovery
+
+`ctest --test-dir <build> -R 'Kad|Ed2k|kad_product_path|TaskList' --output-on-failure --no-tests=error`
+covers independent word-order vectors, strict versioned nodes-file layouts,
+compressed and wrong-target packets, source types/tags, schema20-to21 backup,
+Qt controls/task-list roundtrip and actual CLI/service discovery. The independent
+UDP fixture requires iterative routing through different nodes before a real TCP
+peer can serve proof-checked bytes. Selected proxy, cancellation and malformed
+replies cannot authorize direct traffic or publication. Controlled loopback peers
+are distinct from public Kad availability; record each public run separately.

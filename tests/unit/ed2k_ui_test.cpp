@@ -27,6 +27,7 @@ TEST(Ed2kUi, RoundTripsControlsFilenameAndStrictTaskList) {
     spec.destination = std::filesystem::path(temporary.path().toStdU16String()) / "file.bin";
     spec.ed2k.servers = {parseEd2kEndpoint("index.example:4661", true)};
     spec.ed2k.sources = {parseEd2kEndpoint("127.0.0.1:4662")};
+    spec.ed2k.kadNodes = {parseEd2kEndpoint("127.0.0.1:4672")};
     AddDownloadDialog dialog(false, nullptr, QString::fromStdString(spec.url));
     dialog.setStyleSheet(ui::styleSheet());
     dialog.setSpecification(spec);
@@ -62,6 +63,13 @@ TEST(Ed2kUi, RoundTripsControlsFilenameAndStrictTaskList) {
     bad.replace("\"servers\":", "\"unknown\":");
     EXPECT_THROW(ui::decodeTaskList(bad, [](const QString&) { return DownloadSpec{}; }),
                  std::invalid_argument);
+    bad = encoded;
+    bad.replace("\"kadNodes\":", "\"unknownKad\":");
+    EXPECT_THROW(ui::decodeTaskList(bad, [](const QString&) { return DownloadSpec{}; }),
+                 std::invalid_argument);
+    dialog.findChild<QPlainTextEdit*>("ed2kKadNodes")->setPlainText("host.example:1234");
+    EXPECT_FALSE(validateSpec(dialog.specification()).empty());
+    dialog.setSpecification(spec);
     std::string longLink = "ed2k://|file|large.bin|9728000001|a448017aaf21d8525fc10ae87aa6729d|p=";
     for (int i = 0; i < 1001; ++i) {
         if (i)

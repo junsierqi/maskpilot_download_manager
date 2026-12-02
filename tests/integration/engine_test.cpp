@@ -571,7 +571,8 @@ TEST(Storage, MigratesPreviousSchemaWithoutChangingExistingProtocolsOrFiles) {
                                "live_max_bytes",
                                "media_origins",
                                "ed2k_servers",
-                               "ed2k_sources"}) {
+                               "ed2k_sources",
+                               "ed2k_kad_nodes"}) {
         const auto sql = std::string("ALTER TABLE tasks DROP COLUMN ") + column;
         ASSERT_EQ(sqlite3_exec(connection, sql.c_str(), nullptr, nullptr, nullptr), SQLITE_OK);
     }

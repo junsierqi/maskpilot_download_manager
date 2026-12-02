@@ -126,3 +126,33 @@ Initial failed regression/deployment logs remain evidence. Confirmed repairs iso
 
 
 Twenty additional isolated real desktop/native-host startups passed with the original 15-second token and 25-second request deadlines. All tracked desktop and auto-start processes were released, and the successful private test directory was removed. An earlier diagnostic attempt received all replies but failed cleanup; its evidence is retained separately. This startup diagnostic does not establish graceful GUI shutdown or explain the original acknowledgement timeout.
+
+## Public ED2K baseline before Kad
+
+At `70b1ba3` on 2026-12-02, the compiled native probe used four currently
+published public index endpoints to discover direct TCP sources for a publicly
+shared 2,907,254-byte archive. The initial 60-second run reached a remote queue
+and received 1,105,920 incomplete-part bytes before its configured cancellation;
+this was not a passing download or durable partial-byte resume claim. A subsequent
+run with the same task identity and a 240-second bound completed in 138.136 seconds,
+verified the full MD4 `e8c636d0c0486378bf61e6a3000d0fb7`, and published without
+replacement. Output SHA-256 was
+`1dfb6900a0ce6b8b9b0cc9ece35d3a9b44ade8608d589e2a352f0468e6c9feb1`.
+The downloaded content was not executed. This qualifies that public TCP cohort,
+not every index, source or protocol extension. A separate bounded UDP experiment
+received six expected replies from twelve supplied contacts, including compressed
+responses; that experiment alone is not product Kad implementation acceptance.
+
+## Public Kad source discovery
+
+On 2026-12-02 the native Kad client completed two direct-route downloads of the
+same public archive, using only an explicitly imported version-2 bootstrap file:
+no TCP index endpoints or direct peer hints were configured. The first build
+completed in 59.858 seconds. After repairing overlapping routing/source reply
+matching, the second completed in 110.536 seconds; its probe SHA-256 was
+`6c89fd0cb054e6450ff36a99413e0d86877da23d282fa61ad08fc62b70d1b44f`.
+Both published 2,907,254 bytes with the preceding MD4 and SHA-256, within a
+240-second deadline and 16 MiB native payload allowance. Neither payload was
+executed. This demonstrates public Kad-to-verified-TCP interoperability for that
+resource and bootstrap cohort, without qualifying arbitrary peers, low-ID
+callbacks, publishing, encryption, UDP proxies or long-duration stability.

@@ -2,6 +2,7 @@
 #include <charconv>
 #include <limits>
 #include <maskpilot/domain/ed2k.h>
+#include <maskpilot/domain/kad.h>
 #include <maskpilot/domain/torrent.h>
 #include <stdexcept>
 
@@ -286,12 +287,22 @@ Ed2kFileLink parseEd2kFileLink(std::string_view url) {
     return result;
 }
 std::string validateEd2kOptions(const Ed2kOptions& options) {
-    if (options.servers.size() > maxEd2kSources || options.sources.size() > maxEd2kSources)
+    if (options.servers.size() > maxEd2kSources || options.sources.size() > maxEd2kSources ||
+        options.kadNodes.size() > maxEd2kSources)
         return "Too many ED2K endpoints.";
-    for (const auto* list : {&options.servers, &options.sources})
+    for (const auto* list : {&options.servers, &options.sources, &options.kadNodes})
         for (const auto& item : *list) {
             if (!validHost(item.host) || !item.port)
                 return "Invalid ED2K endpoint.";
+            if (list == &options.kadNodes) {
+                try {
+                    kadIpv4Address(item.host);
+                } catch (const std::invalid_argument& error) {
+                    return error.what();
+                }
+                if (item.cryptOptions || !item.clientHash.empty())
+                    return "Kad bootstrap endpoints contain only IPv4 addresses and UDP ports.";
+            }
             if (list == &options.servers && (item.cryptOptions || !item.clientHash.empty()))
                 return "ED2K index servers do not accept peer encryption options.";
             try {

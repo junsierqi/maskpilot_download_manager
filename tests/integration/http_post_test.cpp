@@ -274,6 +274,7 @@ TEST(HttpPost, MigratesSchema15WithBackupAndRejectsMalformedSavedMethod) {
     const auto bytes = path.u8string();
     ASSERT_EQ(sqlite3_open(reinterpret_cast<const char*>(bytes.c_str()), &database), SQLITE_OK);
     ASSERT_EQ(sqlite3_exec(database,
+                           "ALTER TABLE tasks DROP COLUMN ed2k_kad_nodes;"
                            "ALTER TABLE tasks DROP COLUMN ed2k_servers;"
                            "ALTER TABLE tasks DROP COLUMN ed2k_sources;"
                            "ALTER TABLE tasks DROP COLUMN media_origins;"

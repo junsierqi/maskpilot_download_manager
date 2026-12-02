@@ -2,6 +2,7 @@
 #include "checkpoint.h"
 #include "connection.h"
 #include "identity.h"
+#include "kad_lookup.h"
 #include "messages.h"
 #include "peer.h"
 #include "resources.h"
@@ -113,6 +114,12 @@ class Ed2kTransfer final : public ITransferTransport {
             addSource(sources, source, true);
         for (const auto& server : options_.servers)
             addSource(servers, server, true);
+        std::unique_ptr<wire::KadLookup> kad;
+        if (!options_.kadNodes.empty()) {
+            auto spec = task.spec;
+            spec.ed2k = options_;
+            kad = std::make_unique<wire::KadLookup>(spec, link, resources_);
+        }
         std::vector<ActivePeer> peers;
         std::vector<Index> indexes;
         const auto connections = static_cast<std::size_t>(std::clamp(task.spec.connections, 1, 8));
@@ -128,6 +135,12 @@ class Ed2kTransfer final : public ITransferTransport {
             bool receivedThisTurn = false, verifiedThisTurn = false;
             const auto now = Clock::now();
             const auto limit = std::max<std::int64_t>(0, control.speedLimit.load());
+            if (kad) {
+                for (auto source : kad->tick())
+                    addSource(sources, std::move(source), false);
+                if (sources.empty())
+                    status = kad->status();
+            }
             tokens = limit ? std::min<double>(static_cast<double>(limit),
                                               tokens + std::chrono::duration<double>(now - tokenAt).count() *
                                                            static_cast<double>(limit))
@@ -136,7 +149,7 @@ class Ed2kTransfer final : public ITransferTransport {
             const bool usableSource = std::any_of(sources.begin(), sources.end(), [](const Source& source) {
                 return !(source.endpoint.cryptOptions & 4);
             });
-            if (!usableSource && servers.empty())
+            if (!usableSource && servers.empty() && !kad)
                 throw std::runtime_error(
                     sources.empty()
                         ? "Configure an ED2K index server or direct peer source for this file link."

@@ -6,6 +6,7 @@
 #include <QDateTimeEdit>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -15,6 +16,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QSettings>
@@ -25,7 +27,9 @@
 #include <QUrl>
 #include <QUrlQuery>
 #include <QVBoxLayout>
+#include <maskpilot/domain/kad.h>
 #include <maskpilot/ui/add_download_dialog.h>
+#include <random>
 
 namespace maskpilot {
 namespace {
@@ -47,7 +51,7 @@ struct AddDownloadDialog::Impl {
     QCheckBox *paused, *schedule, *stop;
     QDateTimeEdit *startTime, *stopTime;
     QPlainTextEdit* headers;
-    QPlainTextEdit *ed2kServers, *ed2kSources;
+    QPlainTextEdit *ed2kServers, *ed2kSources, *ed2kKadNodes;
     QComboBox *httpMethod, *postContentType;
     QPlainTextEdit* postBody;
     QCheckBox* postConfirmed;
@@ -502,26 +506,71 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
     impl_->ed2kServers = new QPlainTextEdit;
     impl_->ed2kServers->setObjectName("ed2kServers");
     impl_->ed2kServers->setPlaceholderText("host:port");
-    impl_->ed2kServers->setMaximumHeight(110);
+    impl_->ed2kServers->setMaximumHeight(75);
     impl_->ed2kServers->setPlainText(QSettings().value("ed2kServers").toString());
     impl_->ed2kSources = new QPlainTextEdit;
     impl_->ed2kSources->setObjectName("ed2kSources");
     impl_->ed2kSources->setPlaceholderText("host:port");
-    impl_->ed2kSources->setMaximumHeight(110);
+    impl_->ed2kSources->setMaximumHeight(75);
     ed2kForm->addRow(t("Index servers", "索引服务器"), impl_->ed2kServers);
     ed2kForm->addRow(t("Direct sources", "直接来源"), impl_->ed2kSources);
-    auto* ed2kNote = new QLabel(
-        t("One host:port per line, up to 64 of each. Server links are also accepted here. "
-          "Configure a server or a direct source; file links may already contain sources. "
-          "Validated servers are remembered for new tasks. Direct sources belong to this task. "
-          "Standalone downloads only; no Kad, incoming callbacks, uploading or required encryption.",
-          "每行一个主机:端口，每类最多 64 个。服务器栏也接受服务器链接。"
-          "请配置服务器或直接来源；文件链接也可自带来源。"
-          "验证后的服务器会用于新任务，直接来源仅用于当前任务。"
-          "仅支持独立下载，不支持 Kad、入站回调、上传或强制加密。"));
+    impl_->ed2kKadNodes = new QPlainTextEdit;
+    impl_->ed2kKadNodes->setObjectName("ed2kKadNodes");
+    impl_->ed2kKadNodes->setMaximumHeight(75);
+    impl_->ed2kKadNodes->setPlaceholderText(
+        t("IPv4:UDP-port; empty disables Kad", "IPv4:UDP端口；留空关闭 Kad"));
+    impl_->ed2kKadNodes->setPlainText(QSettings().value("ed2kKadNodes").toString());
+    ed2kForm->addRow(t("Kad bootstrap", "Kad 引导节点"), impl_->ed2kKadNodes);
+    auto* loadKad = new QPushButton(t("Load local nodes.dat…", "读取本地 nodes.dat…"));
+    loadKad->setObjectName("loadKadNodes");
+    ed2kForm->addRow(loadKad);
+    connect(loadKad, &QPushButton::clicked, this, [this, t] {
+        const auto filename = QFileDialog::getOpenFileName(this, t("Kad bootstrap file", "Kad 引导节点文件"),
+                                                           {}, "Nodes (*.dat)");
+        if (filename.isEmpty())
+            return;
+        try {
+            QFile file(filename);
+            if (!file.open(QIODevice::ReadOnly))
+                throw std::runtime_error("Cannot read Kad bootstrap file.");
+            const auto bytes = file.read(1024 * 1024 + 1);
+            auto nodes =
+                parseKadBootstrapFile(std::span(reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                                static_cast<std::size_t>(bytes.size())));
+            const auto available = nodes.size();
+            std::mt19937 random(QRandomGenerator::global()->generate());
+            std::shuffle(nodes.begin(), nodes.end(), random);
+            if (nodes.size() > maxEd2kSources)
+                nodes.resize(maxEd2kSources);
+            impl_->ed2kKadNodes->setPlainText(QString::fromStdString(formatEd2kEndpointList(nodes)));
+            QMessageBox::information(
+                this, t("Kad bootstrap", "Kad 引导节点"),
+                t("Selected %1 of %2 supported contacts. Review before adding; direct UDP only.",
+                  "从 %2 个有效节点中选取了 %1 个。添加前请检查；仅通过直连 UDP。")
+                    .arg(nodes.size())
+                    .arg(available));
+        } catch (const std::exception& error) {
+            QMessageBox::warning(this, t("Kad bootstrap", "Kad 引导节点"), QString::fromUtf8(error.what()));
+        }
+    });
+    auto* ed2kNote =
+        new QLabel(t("One host:port per line, up to 64 of each. Server links are also accepted here. "
+                     "Configure a server, direct source or Kad nodes; links may already contain sources. "
+                     "Validated servers are remembered for new tasks. Direct sources belong to this task. "
+                     "Kad nodes explicitly enable direct UDP source lookup; clear them when using a proxy. "
+                     "No incoming callbacks, uploading or required encryption.",
+                     "每行一个主机:端口，每类最多 64 个。服务器栏也接受服务器链接。"
+                     "请配置服务器、直接来源或 Kad 节点；文件链接也可自带来源。"
+                     "验证后的服务器会用于新任务，直接来源仅用于当前任务。"
+                     "填写 Kad 节点启用直连 UDP 查源；使用代理时请清空。"
+                     "不支持入站回调、上传或强制加密。"));
     ed2kNote->setWordWrap(true);
     ed2kForm->addRow(ed2kNote);
-    const auto ed2kIndex = tabs->addTab(ed2kTab, "ED2K");
+    auto* ed2kScroll = new QScrollArea;
+    ed2kScroll->setWidgetResizable(true);
+    ed2kScroll->setFrameShape(QFrame::NoFrame);
+    ed2kScroll->setWidget(ed2kTab);
+    const auto ed2kIndex = tabs->addTab(ed2kScroll, "ED2K");
     auto* mediaTab = new QWidget;
     auto* mediaForm = new QFormLayout(mediaTab);
     mediaForm->setSizeConstraint(QLayout::SetMinimumSize);
@@ -763,9 +812,9 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
         }
         auto error = validateSpec(spec);
         if (error.empty() && isEd2kUrl(spec.url) && !spec.startPaused && spec.ed2k.servers.empty() &&
-            spec.ed2k.sources.empty() && parseEd2kFileLink(spec.url).sources.empty())
-            error =
-                "Configure an ED2K index server or direct source in the ED2K tab, or add this task paused.";
+            spec.ed2k.sources.empty() && spec.ed2k.kadNodes.empty() &&
+            parseEd2kFileLink(spec.url).sources.empty())
+            error = "Configure an ED2K index server, direct source or Kad nodes, or add this task paused.";
         if (error.empty() && !spec.startPaused)
             error = validateMediaOrigins(spec, true);
         if (error.empty() && !spec.startPaused)
@@ -789,9 +838,12 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
             current.setValue("mediaDownloader", impl_->downloader->text());
             current.setValue("mediaMuxer", impl_->muxer->text());
         }
-        if (isEd2kUrl(spec.url))
+        if (isEd2kUrl(spec.url)) {
             QSettings().setValue("ed2kServers",
                                  QString::fromStdString(formatEd2kEndpointList(spec.ed2k.servers)));
+            QSettings().setValue("ed2kKadNodes",
+                                 QString::fromStdString(formatEd2kEndpointList(spec.ed2k.kadNodes)));
+        }
         accept();
     });
     impl_->url->setFocus();
@@ -900,6 +952,7 @@ DownloadSpec AddDownloadDialog::specification() const {
         s.audioOnly = false;
         s.ed2k.servers = parseEd2kEndpointList(impl_->ed2kServers->toPlainText().toStdString(), true);
         s.ed2k.sources = parseEd2kEndpointList(impl_->ed2kSources->toPlainText().toStdString());
+        s.ed2k.kadNodes = parseEd2kEndpointList(impl_->ed2kKadNodes->toPlainText().toStdString());
     }
     s.originAuthenticationRequired = s.originAuthenticationRequired || hasOriginMaterial(s);
     if (s.kind != TransferKind::Media)
@@ -920,6 +973,7 @@ void AddDownloadDialog::setSpecification(const DownloadSpec& spec) {
     impl_->url->setText(QString::fromStdString(spec.url));
     impl_->ed2kServers->setPlainText(QString::fromStdString(formatEd2kEndpointList(spec.ed2k.servers)));
     impl_->ed2kSources->setPlainText(QString::fromStdString(formatEd2kEndpointList(spec.ed2k.sources)));
+    impl_->ed2kKadNodes->setPlainText(QString::fromStdString(formatEd2kEndpointList(spec.ed2k.kadNodes)));
     impl_->category->setCurrentText(QString::fromStdString(spec.category));
     impl_->connections->setValue(spec.connections);
     impl_->speed->setValue(static_cast<int>(std::min<std::int64_t>(1000000, spec.speedLimit / 1024)));

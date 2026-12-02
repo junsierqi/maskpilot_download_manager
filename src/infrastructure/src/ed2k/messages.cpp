@@ -11,8 +11,8 @@ std::string text(std::span<const std::uint8_t> bytes) {
     return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
 }
 } // namespace
-std::map<std::uint8_t, Tag> readTags(Reader& reader) {
-    const auto count = reader.u32();
+std::map<std::uint8_t, Tag> readTags(Reader& reader, bool byteCount) {
+    const auto count = byteCount ? reader.u8() : reader.u32();
     if (count > 128)
         throw std::invalid_argument("Too many ED2K metadata tags.");
     std::map<std::uint8_t, Tag> result;

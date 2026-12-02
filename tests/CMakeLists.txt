@@ -4,6 +4,7 @@ target_sources(maskpilot_tests PRIVATE unit/batch_links_test.cpp unit/batch_down
 target_sources(maskpilot_tests PRIVATE unit/ftp_directory_test.cpp integration/ftp_directory_test.cpp
     unit/ftp_directory_ui_test.cpp)
 target_sources(maskpilot_tests PRIVATE integration/ed2k_test.cpp)
+target_sources(maskpilot_tests PRIVATE unit/kad_test.cpp)
 add_executable(maskpilot_ed2k_probe support/ed2k_probe.cpp)
 target_link_libraries(maskpilot_ed2k_probe PRIVATE maskpilot_infrastructure)
 target_sources(maskpilot_tests PRIVATE unit/http_layout_test.cpp)
@@ -63,6 +64,10 @@ find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_test(NAME ed2k_peer_product_path COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_CURRENT_SOURCE_DIR}/integration/ed2k_peer_test.py --probe $<TARGET_FILE:maskpilot_ed2k_probe>)
 set_tests_properties(ed2k_peer_product_path PROPERTIES TIMEOUT 180)
+add_test(NAME kad_product_path COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_CURRENT_SOURCE_DIR}/integration/kad_test.py --probe $<TARGET_FILE:maskpilot_ed2k_probe>
+  --cli $<TARGET_FILE:maskpilot_cli>)
+set_tests_properties(kad_product_path PROPERTIES TIMEOUT 120)
 add_test(NAME desktop_startup_failure_product_path COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_CURRENT_SOURCE_DIR}/integration/desktop_startup_test.py
   --desktop $<TARGET_FILE:maskpilot>)

@@ -32,7 +32,28 @@ The native engine discovers sources through configured TCP index servers, handle
 maskpilot_cli.exe "ed2k://|file|example.bin|3|a448017aaf21d8525fc10ae87aa6729d|/" "D:\Downloads\example.bin" ".\ed2k-data" --ed2k-server "index.example:4661"
 ```
 
-Repeat `--ed2k-server` or `--ed2k-source` for additional endpoints. Use trusted endpoints. File links are bounded to 3 MiB; very large inline part-hash lists should be imported from a task-list file because OS command-line/IPC limits still apply. Unsupported: Kad, inbound/low-ID callbacks, uploading/seeding, required encryption/obfuscation, IPv6 peer addresses and HTTP web-source fallback. Optional web-source metadata is preserved but never used for an unverified fallback. Availability depends on reachable TCP sources. Local native interoperability and deterministic product-path checks do not establish public-network or long-run qualification.
+Repeat `--ed2k-server` or `--ed2k-source` for additional endpoints. Use trusted endpoints. File links are bounded to 3 MiB; very large inline part-hash lists should be imported from a task-list file because OS command-line/IPC limits still apply. Unsupported: inbound/low-ID callbacks, uploading/seeding, required encryption/obfuscation, IPv6 peer addresses and HTTP web-source fallback. Optional web-source metadata is preserved but never used for an unverified fallback. Availability depends on reachable TCP sources. Local native interoperability and deterministic product-path checks do not establish public-network or long-run qualification.
+
+### Kad source discovery
+
+The ED2K tab accepts explicit **Kad bootstrap** endpoints as `IPv4:UDP-port`.
+Empty disables Kad. A local `nodes.dat` import supports version 1/2 and version 3
+bootstrap editions (up to 5000 contacts/1 MiB), selecting at most 64 contacts and
+showing the selected/available counts. Review the nodes before adding a task.
+Validated bootstrap endpoints are remembered for new tasks, persisted in schema
+21 and exported in task-list version 2. They contain no login material.
+
+Kad performs bounded outbound IPv4 UDP discovery and feeds ordinary TCP peers;
+all file proofs, recovery, scan, budget and no-overwrite gates still apply. It
+requires a direct route: clear Kad nodes before choosing a proxy; UDP never
+bypasses a selected proxy. CLI accepts repeated `--ed2k-kad IPv4:UDP_PORT`.
+Lookup is not a full DHT hosting service: no publishing, uploading, incoming TCP
+callbacks, required obfuscation, IPv6 or UDP proxy tunnelling. A task may wait
+when no reachable direct TCP sources are returned. Bootstrap files and arbitrary
+public peers are untrusted; metadata never proves file contents.
+Bounded public TCP-index and Kad-only downloads have recorded matching file
+proofs; see [acceptance evidence](docs/testing/current-acceptance.md#public-kad-source-discovery).
+This covers the recorded resource and route, not arbitrary-source availability.
 
 ### Live recording
 

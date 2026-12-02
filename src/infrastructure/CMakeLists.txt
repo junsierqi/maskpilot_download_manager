@@ -8,6 +8,8 @@ add_library(maskpilot_infrastructure
     src/ed2k/peer.cpp
     src/ed2k/transport.cpp
     src/ed2k/identity.cpp
+    src/ed2k/kad_protocol.cpp
+    src/ed2k/kad_lookup.cpp
     src/scheduling/queue_civil_time.cpp
     src/network/curl_transfer.cpp
     src/network/http_layout.cpp

@@ -62,6 +62,18 @@ See [source builds](../../README.md#building-from-source), [Linux](../testing/li
 
 Domain `ed2k.h/.cpp` owns bounded file-link/proof parsing and the common endpoint grammar. `DownloadSpec::ed2k` carries public servers/sources; kind 6 and the appended source-wait/remote-queue states preserve earlier numeric values. Migration 0020 appends `ed2k_servers` and `ed2k_sources` to schema 20, with the existing pre-upgrade backup. Their canonical newline grammar is independent of Qt and reused by UI/CLI/storage. Version-2 task lists use an optional strict `ed2k` object with `servers`/`sources` string arrays.
 
-Infrastructure `src/ed2k/` separates bounded framing/messages, explicit-route connections, peer negotiation/queues, identity, integrity, checkpoint and orchestration. One `Ed2kResources` belongs to each unified transport factory: FIFO endpoint leases prevent competing tasks from evicting each other's stable owner/public-route identity; a shared eight-part memory allowance bounds concurrent buffers. Connections and proxy credentials remain task-local. No index defaults, listener, Kad, UDP or upload service is started.
+Infrastructure `src/ed2k/` separates bounded framing/messages, explicit-route connections, peer negotiation/queues, identity, integrity, checkpoint and orchestration. One `Ed2kResources` belongs to each unified transport factory: FIFO endpoint leases prevent competing tasks from evicting each other's stable owner/public-route identity; a shared eight-part memory allowance bounds concurrent buffers. Connections and proxy credentials remain task-local. No index defaults, incoming TCP listener or upload service is started. Explicit Kad bootstrap endpoints enable only an outbound UDP lookup socket; proxy routes refuse this option before opening it.
 
 Each task caches only verified parts in a native-file-identified sparse payload, an immutable hash proof and a bounded checkpoint bitmap. Reopen rehashes cached candidates. A separately identified exclusive stage is streamed, checked, optionally scanned and published without replacement. The coordinator delegates ED2K cleanup before generic stage removal, preserving unknown/replaced files. Persistent route identity contains no proxy credentials and survives task removal. Unbudgeted queues use the existing null budget contract; configured budgets charge received payload, including corrupt, duplicate and compressed wire data. Displayed speed uses logical file progress for ETA.
+
+Domain `kad.h/.cpp` owns canonical IPv4 and bounded versioned bootstrap-file
+interpretation. Schema 21 appends `ed2k_kad_nodes` with the existing pre-upgrade
+backup; strict task-list `kadNodes` and Qt/CLI inputs share endpoint validation.
+Private `kad_protocol` handles bounded wire IDs, contact/source packets and
+compressed replies. `kad_lookup` tracks endpoint/type/target requests, walks XOR
+neighbors and feeds the existing TCP peer path. Per-task routing/contact state
+is not shared; factory resources share only a four-datagram/second send gate.
+No implicit bootstrap download or proxy-to-direct fallback occurs. Learned public
+contacts cannot redirect discovery into private address ranges; explicitly local
+bootstrap inputs retain LAN fixture/use cases. This is source discovery, without
+publishing, callbacks, obfuscation or a replacement transfer engine.

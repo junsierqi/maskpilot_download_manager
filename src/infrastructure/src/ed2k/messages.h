@@ -9,7 +9,7 @@ struct Tag {
     std::uint64_t number = 0;
     std::string text;
 };
-std::map<std::uint8_t, Tag> readTags(Reader& reader);
+std::map<std::uint8_t, Tag> readTags(Reader& reader, bool byteCount = false);
 void numberTag(Bytes& bytes, std::uint8_t id, std::uint32_t value);
 void textTag(Bytes& bytes, std::uint8_t id, std::string_view value);
 Bytes inflateBounded(std::span<const std::uint8_t> input, std::size_t limit);

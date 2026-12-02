@@ -22,6 +22,8 @@ struct Ed2kEndpoint {
 struct Ed2kOptions {
     std::vector<Ed2kEndpoint> servers;
     std::vector<Ed2kEndpoint> sources;
+    // Explicit IPv4 UDP bootstrap endpoints; empty disables Kad source discovery.
+    std::vector<Ed2kEndpoint> kadNodes;
     bool operator==(const Ed2kOptions&) const = default;
 };
 struct Ed2kFileLink {

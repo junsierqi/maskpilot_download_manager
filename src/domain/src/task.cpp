@@ -125,6 +125,8 @@ std::string validateSpec(const DownloadSpec& spec) {
     const bool ed2k = isEd2kUrl(spec.url);
     if (auto error = validateEd2kOptions(spec.ed2k); !error.empty())
         return error;
+    if (!spec.ed2k.kadNodes.empty() && !spec.proxy.empty())
+        return "Kad source discovery requires direct UDP. Clear Kad nodes to use the selected proxy.";
     if (!ed2k && spec.ed2k != Ed2kOptions{})
         return "ED2K options require an ed2k:// file link.";
     if (spec.kind == TransferKind::Ed2k && !ed2k)

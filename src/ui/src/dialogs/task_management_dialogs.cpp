@@ -45,6 +45,8 @@ void MainWindow::Impl::details() {
                               QString::number(it->spec.ed2k.servers.size()) + "\n" +
                               t("Direct sources: ", "直接来源：") +
                               QString::number(it->spec.ed2k.sources.size() + link.sources.size()) + "\n";
+                ed2kDetails += t("Kad bootstrap nodes: ", "Kad 引导节点：") +
+                               QString::number(it->spec.ed2k.kadNodes.size()) + "\n";
                 if (!link.aichRoot.empty())
                     ed2kDetails += "AICH: " + qs(link.aichRoot) + "\n";
             } catch (const std::invalid_argument&) {

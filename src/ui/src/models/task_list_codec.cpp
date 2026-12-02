@@ -116,12 +116,15 @@ QByteArray encodeTaskList(const std::vector<Task>& tasks) {
                                               {"durationSeconds", spec.live.durationSeconds},
                                               {"maxBytes", static_cast<double>(spec.live.maxBytes)}});
         if (isEd2kUrl(spec.url)) {
-            QJsonArray servers, sources;
+            QJsonArray servers, sources, kadNodes;
             for (const auto& endpoint : spec.ed2k.servers)
                 servers.append(text(formatEd2kEndpoint(endpoint)));
             for (const auto& endpoint : spec.ed2k.sources)
                 sources.append(text(formatEd2kEndpoint(endpoint)));
-            object.insert("ed2k", QJsonObject{{"servers", servers}, {"sources", sources}});
+            for (const auto& endpoint : spec.ed2k.kadNodes)
+                kadNodes.append(text(formatEd2kEndpoint(endpoint)));
+            object.insert("ed2k",
+                          QJsonObject{{"servers", servers}, {"sources", sources}, {"kadNodes", kadNodes}});
         }
         if (isSftpUrl(spec.url))
             object.insert("sftp",
@@ -254,14 +257,16 @@ DecodedTaskList decodeTaskList(const QByteArray& bytes,
             if (version != 2 || !isEd2kUrl(spec.url) || !object["ed2k"].isObject())
                 invalid();
             const auto options = object["ed2k"].toObject();
-            keys(options, {"servers", "sources"});
-            for (const auto* key : {"servers", "sources"}) {
+            keys(options, {"servers", "sources", "kadNodes"});
+            for (const auto* key : {"servers", "sources", "kadNodes"}) {
                 if (!options.contains(key))
                     continue;
                 if (!options[key].isArray() ||
                     options[key].toArray().size() > static_cast<qsizetype>(maxEd2kSources))
                     invalid();
-                auto& endpoints = std::string_view(key) == "servers" ? spec.ed2k.servers : spec.ed2k.sources;
+                auto& endpoints = std::string_view(key) == "servers"   ? spec.ed2k.servers
+                                  : std::string_view(key) == "sources" ? spec.ed2k.sources
+                                                                       : spec.ed2k.kadNodes;
                 for (const auto& endpoint : options[key].toArray()) {
                     if (!endpoint.isString())
                         invalid();
