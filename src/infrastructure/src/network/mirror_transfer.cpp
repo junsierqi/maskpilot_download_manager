@@ -35,7 +35,8 @@ class MirrorTransfer final : public ITransferTransport {
             callback(std::move(stopped));
             return;
         }
-        if (task.spec.connections >= 2 && !task.spec.mirrors.urls.empty()) {
+        if (task.spec.connections >= 2 && !task.spec.mirrors.urls.empty() &&
+            (task.spec.mirrors.expectedBytes < 0 || task.spec.mirrors.expectedBytes >= 1024 * 1024)) {
             const auto identity =
                 QCryptographicHash::hash(QByteArray::fromStdString(task.spec.url + "\n" +
                                                                    task.spec.expectedSha256 + "\n" +

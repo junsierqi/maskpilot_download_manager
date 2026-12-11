@@ -49,6 +49,25 @@ diagnostic directory let the unchanged UI test pass. An early new mirror path
 also failed the existing pre-network stop test; moving its stop gate before
 parallel probing fixed it without weakening the assertions.
 
+The initial `ab5633c` native cohort subsequently passed 477/477 local cases in
+1717.51 seconds and scrubbed deployment/install/offline-update/rollback/uninstall.
+Its frozen short preflight passed 2900 HTTP files/79 pause-resumes in 310.59 seconds;
+the media-enabled short preflight passed 2500 files/66 pause-resumes and three local
+MP4/HLS/DASH cycles in 308.15 seconds, including cleanup and before/after baselines.
+These remain that cohort's results, not eight-hour acceptance.
+
+Further review reproduced an unresponsive-standby startup problem on that native
+executable: a valid primary could not finish while a standby withheld its probe
+response, hitting an unchanged six-second fixture deadline. The correction bounds
+alternative discovery to three seconds total/1.5 seconds per source across
+redirects, begins with the first two eligible sources, and skips alternative
+probes for small primary files. The expanded real-client fixture also rejects
+parallel use of validators that fail ordinary recovery-layout policy. The final
+bounded-discovery cohort passed the same 34 affected CTest cases in 215.73 seconds,
+including five withheld standby responses, known/unknown small-file sizes and
+invalid validator refusal. Renewed full regression and matching hosted CI remain
+separate from the initial cohort's results.
+
 Repeat from an initialized native build environment:
 
 ```powershell

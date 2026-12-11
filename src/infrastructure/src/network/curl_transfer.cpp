@@ -266,9 +266,12 @@ struct Probe {
     int retryAfter = 0;
     CURLcode code = CURLE_OK;
 };
-Probe probeOnce(const DownloadSpec& spec, TransferControl& control, Headers& headers) {
+Probe probeOnce(const DownloadSpec& spec, TransferControl& control, Headers& headers,
+                long timeoutMilliseconds = 0) {
     Easy easy;
     configure(easy, spec, headers, control);
+    if (timeoutMilliseconds > 0)
+        curl_easy_setopt(easy.handle, CURLOPT_TIMEOUT_MS, timeoutMilliseconds);
     curl_easy_setopt(easy.handle, CURLOPT_RANGE, "0-0");
     curl_easy_setopt(easy.handle, CURLOPT_HTTPHEADER, easy.list);
     curl_easy_setopt(
@@ -317,11 +320,24 @@ Probe probeOnce(const DownloadSpec& spec, TransferControl& control, Headers& hea
         throw RemoteResponseError("Server ignored the requested byte encoding.");
     return result;
 }
-Probe probe(const DownloadSpec& initial, TransferControl& control, bool exactOriginGrant) {
+Probe probe(const DownloadSpec& initial, TransferControl& control, bool exactOriginGrant,
+            long timeoutMilliseconds = 0) {
     auto spec = initial;
+    const auto deadline = Clock::now() + std::chrono::milliseconds(timeoutMilliseconds);
     for (int redirect = 0; redirect <= 5; ++redirect) {
         Headers headers;
-        auto result = probeOnce(spec, control, headers);
+        const auto remaining =
+            timeoutMilliseconds > 0
+                ? std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count()
+                : 0;
+        if (timeoutMilliseconds > 0 && remaining <= 0) {
+            Probe expired;
+            expired.code = CURLE_OPERATION_TIMEDOUT;
+            expired.effectiveUrl = spec.url;
+            expired.effectiveSpec = spec;
+            return expired;
+        }
+        auto result = probeOnce(spec, control, headers, static_cast<long>(remaining));
         if (control.pause || control.cancel) {
             result.effectiveSpec = spec;
             return result;
@@ -579,22 +595,57 @@ class CurlTransfer final : public ITransferTransport {
                 urls.insert(urls.begin(), spec.url);
                 // Each origin owns its validator. ETags from different hosts are never compared.
                 // The reviewed whole-file SHA-256 is the shared identity and final publication gate.
-                for (const auto& url : urls) {
+                auto discoveryDeadline = Clock::time_point::max();
+                for (std::size_t index = 0; index < urls.size(); ++index) {
                     if (stopped())
                         return;
+                    long probeTimeout = 0;
+                    if (index > 0) {
+                        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                   discoveryDeadline - Clock::now())
+                                                   .count();
+                        if (remaining <= 0)
+                            break;
+                        probeTimeout = static_cast<long>(std::min<std::int64_t>(1500, remaining));
+                    }
                     auto candidate = spec;
-                    candidate.url = url;
+                    candidate.url = urls[index];
                     candidate.mirrors.urls.clear();
                     try {
-                        auto source = probe(candidate, control, false);
-                        if (source.status == 206 && source.ranges && strongEtag(source.etag) &&
-                            source.total >= 1024 * 1024 &&
+                        auto source = probe(candidate, control, false, probeTimeout);
+                        if (stopped())
+                            return;
+                        if (index == 0 && source.total >= 0 && source.total < 1024 * 1024 &&
+                            (source.status == 200 || source.status == 206 ||
+                             (source.status == 416 && source.total == 0)) &&
+                            (spec.mirrors.expectedBytes < 0 || source.total == spec.mirrors.expectedBytes)) {
+                            report(TransferOutcome::Failed,
+                                   "Small file uses individual sources without probing alternatives.", false,
+                                   true);
+                            return;
+                        }
+                        if (source.code != CURLE_OPERATION_TIMEDOUT && source.status == 206 &&
+                            source.ranges && strongEtag(source.etag) && source.total >= 1024 * 1024 &&
                             (spec.mirrors.expectedBytes < 0 || source.total == spec.mirrors.expectedBytes) &&
-                            (sources.empty() || source.total == sources.front().total))
-                            sources.push_back(std::move(source));
+                            (sources.empty() || source.total == sources.front().total)) {
+                            try {
+                                // Retain the ordinary engine's validator bounds, even though
+                                // combined checkpoints use the declared digest as their identity.
+                                (void)http::encodeLayout(
+                                    http::initialLayout(source.etag, source.effectiveUrl, source.total, 1));
+                                sources.push_back(std::move(source));
+                            } catch (const std::invalid_argument&) {
+                                // Invalid/beyond-bound validators cannot authorize parallel ranges.
+                            }
+                        }
                     } catch (const RemoteResponseError&) {
                         // Malformed source metadata cannot authorize any bytes from that source.
                     }
+                    if (index == 0)
+                        discoveryDeadline = Clock::now() + std::chrono::seconds(3);
+                    // Do not wait for every configured standby before a healthy pair can start.
+                    if (sources.size() == 2)
+                        break;
                 }
                 if (stopped())
                     return;

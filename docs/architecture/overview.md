@@ -116,6 +116,8 @@ orchestration tests. No persisted task schema or source authority changes.
 
 Combined recovery uses a separate configuration/digest-hashed directory, a declared-SHA identity and the existing durable layout/checkpoint rules. Only a matching whole-file SHA-256 can authorize publication. Hash refusal invalidates that combined manifest before individual-source fallback; individual caches remain URL-isolated. Disk/scanner/configuration failures and control/budget stops prohibit fallback. All probes/payload share the selected proxy and budget, dynamic rate allocation and final scanner/no-replace publication. No second network stack, task schema or authority expansion is introduced. Browser/context/project mirror tasks remain rejected.
 
+Discovery chooses the first two eligible reviewed origins, retaining the normal primary-probe timeout. Alternatives share a three-second deadline with at most 1.5 seconds per origin, including redirects. Small primary files use the ordinary path without probing alternatives. Raw source validators must also fit the normal recovery-layout policy; the shared digest manifest cannot bypass those checks. Unselected URLs remain ordered fallback sources.
+
 ## Native DASH live coordination
 
 Private `media/live_session` shares the existing Recording/HTTP controls across HLS, FLV and DASH. `dash_manifest` is a bounded, side-effect-free MPD interpreter; `dash_recording` owns refresh/contiguous unit selection and stable representation/clock checks. Both use existing exact-origin grants, proxy and received-byte control. No subprocess fetches MPDs or remote segments.

@@ -29,6 +29,8 @@ class Cohort:
         self.overlap = False
         self.both = threading.Event()
         self.hits = []
+        self.held_probe = threading.Event()
+        self.release_probe = threading.Event()
 
 
 class Origin(http.server.ThreadingHTTPServer):
@@ -69,10 +71,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         probe = match and start == end == 0
         with cohort.lock:
             cohort.hits.append((name, self.path, start, end, dict(self.headers)))
+        if self.path.startswith('/heldprobe') and probe:
+            cohort.held_probe.set()
+            cohort.release_probe.wait(12)
         if self.path == '/missing':
             self.send_error(404)
             return
-        body = DATA[:-1] if self.path == '/short' else DATA
+        body = DATA[:-1] if self.path == '/short' else DATA[:12345] if self.path == '/small' else DATA
         if self.path == '/norange':
             match, start, end = None, 0, len(body) - 1
         if start > end or end >= len(body):
@@ -82,6 +87,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(end - start + 1))
         # Deliberately distinct ETags: identity cannot be inferred by comparing hosts' tags.
         tag = f'"{name}-stable"' if probe or self.path != '/changed' else f'"{name}-changed"'
+        if self.path == '/badtag':
+            tag = f'"{name}\tstable"'
         self.send_header('ETag', tag)
         self.send_header('Content-Type', 'application/octet-stream')
         if match:
@@ -117,8 +124,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 cohort.active.discard(name)
 
 
-def call(cli, *arguments, ok=True):
-    result = subprocess.run([str(cli), *map(str, arguments)], capture_output=True, timeout=90)
+def call(cli, *arguments, ok=True, timeout=90):
+    result = subprocess.run([str(cli), *map(str, arguments)], capture_output=True, timeout=timeout)
     assert (result.returncode == 0) == ok, (result.returncode, result.stdout, result.stderr)
     return result
 
@@ -154,6 +161,29 @@ def main():
             assert cohort.overlap, 'Two independent mirror origins never had concurrent payload requests'
             for name in ('left', 'right'):
                 assert any(hit[0] == name and hit[1] == '/overlap' and hit[2] > 0 for hit in cohort.hits)
+            target, data = root / 'held-probe/final.bin', root / 'held-probe/data'
+            try:
+                standbys = [part for index in range(5)
+                            for part in ('--mirror', right.url(f'heldprobe-{index}'))]
+                call(args.cli, left.url('good'), target, data, *standbys,
+                     '--sha256', DIGEST, '--connections', 4, timeout=6)
+                assert cohort.held_probe.is_set(), 'The test never reached the held mirror probe'
+                assert not cohort.release_probe.is_set(), 'The fixture released the stalled source early'
+                assert target.read_bytes() == DATA
+            finally:
+                cohort.release_probe.set()
+            small = DATA[:12345]
+            for known_size in (False, True):
+                before = len(cohort.hits)
+                target, data = root / f'small-{known_size}/final.bin', root / f'small-{known_size}/data'
+                size = ('--expected-bytes', len(small)) if known_size else ()
+                call(args.cli, left.url('small'), target, data, '--mirror', right.url('heldprobe'),
+                     '--sha256', hashlib.sha256(small).hexdigest(), '--connections', 4, *size)
+                assert target.read_bytes() == small
+                assert not any(hit[1] == '/heldprobe' for hit in cohort.hits[before:])
+            before = len(cohort.hits)
+            download('badtag', second='badtag')
+            assert not any(hit[1] == '/badtag' and hit[3] > hit[2] for hit in cohort.hits[before:])
             for profile in ('drop', 'changed', 'short', 'norange', 'missing', 'corrupt'):
                 download(profile, profile)
             download('all-corrupt', 'corrupt', 'corrupt', ok=False)
@@ -231,8 +261,9 @@ def main():
             assert usage(data)[0] == 257 * 1024 + 3
             for _, _, _, _, headers in cohort.hits:
                 assert not {'Cookie', 'Authorization', 'Proxy-Authorization'} & headers.keys()
-        print('PASS parallel origins, distinct validators, failover, hash refusal, proxies, filesystem refusal, crash recovery, scan and budget')
+        print('PASS parallel origins, bounded standby discovery, small-file bypass, validator bounds, failover, hash refusal, proxies, filesystem refusal, crash recovery, scan and budget')
     finally:
+        cohort.release_probe.set()
         cohort.both.set()
         left.close()
         right.close()
