@@ -23,6 +23,8 @@ std::unique_ptr<ISiteProjectPublisher> makeSiteProjectPublisher();
 std::shared_ptr<IQueueCivilTime> makeQueueCivilTime();
 std::unique_ptr<ITaskRepository> makeSqliteRepository(const std::filesystem::path& path);
 std::unique_ptr<ITransferTransport> makeCurlTransfer();
+// Reviewed anonymous mirrors only; shares HTTP checkpoints, controls and publication.
+std::unique_ptr<ITransferTransport> makeStripedMirrorTransfer();
 std::unique_ptr<ITransferTransport> makeMirrorTransfer();
 MetalinkInspectionFunction makeMetalinkInspector();
 std::unique_ptr<ITransferTransport> makeFtpTransfer();

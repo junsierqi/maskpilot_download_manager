@@ -275,7 +275,7 @@ Remove-Item Env:DOWNLOAD_REQUEST
 
 ## Browser integration
 
-Installation registers current-user Chrome/Edge/Firefox channels. For portable installations:
+Installation registers current-user Chrome/Edge/Chromium/Firefox channels. Other supported Chromium browsers use Chrome host discovery. For portable installations:
 
 ```powershell
 ./scripts/register-browser.ps1 -InstallDirectory 'C:/Apps/MaskPilot'
@@ -397,7 +397,7 @@ Current code has v1 standalone and v2 context interfaces for trusted local brows
 
 Tools > Metalink downloads reads local `.meta4`/`.metalink` files or an explicit HTTP(S) manifest. Review the resulting paths in the existing batch dialog before adding paused tasks. Each file requires a declared SHA-256; optional exact sizes are enforced. Manifest request login is never copied to file mirrors.
 
-The new download dialog's Mirrors tab accepts up to 16 alternative HTTP(S) GET URLs and an optional exact byte count. These tasks require SHA-256 and anonymous sources. Sources are attempted in order, with separate resume caches; complete files pass hash, size and configured scanning before publication. Disk/scanner failures, pause, cancellation and budget exhaustion do not switch sources. HTTPS primaries cannot downgrade to HTTP.
+The new download dialog's Mirrors tab accepts up to 16 alternative HTTP(S) GET URLs and an optional exact byte count. These tasks require SHA-256 and anonymous sources. With at least two connections and two eligible sources, files of at least 1 MiB use parallel mirror ranges within the task's existing eight-connection limit. Each source needs valid Range responses, matching size and its own strong ETag; ETags are not compared across hosts. A source failure retires that source for the attempt and reassigns unfinished ranges. The whole output must match the declared SHA-256 before scanning/publication. A failed shared hash invalidates combined recovery metadata and falls back to ordered individual sources, each with separate caches. Disk/scanner failures, pause, cancellation and budget exhaustion never authorize fallback. HTTPS primaries cannot downgrade to HTTP. Use one connection for ordered single-source downloads.
 
 ```powershell
 maskpilot_cli source.meta4 D:/Downloads/files D:/Downloads/state --inspect-metalink
@@ -405,7 +405,12 @@ maskpilot_cli source.meta4 D:/Downloads/files D:/Downloads/state --metalink --pa
 maskpilot_cli https://primary.example/file.bin D:/Downloads/file.bin D:/Downloads/state --sha256 DIGEST --mirror https://mirror.example/file.bin --expected-bytes 1048576
 ```
 
-Preview downloads only bounded metadata, not file payloads. Supported XML is UTF-8 Metalink v4 and legacy v3, up to 4 MiB/1000 files, with safe relative paths. HTTPS sources are preferred exclusively when present. HTTP response-header discovery, signatures, FTP/P2P mirrors, recursive metadata and cross-mirror striped ranges are outside this implementation. A digest verifies declared file identity; it does not authenticate the publisher.
+Preview downloads only bounded metadata, not file payloads. Supported XML is UTF-8 Metalink v4 and legacy v3, up to 4 MiB/1000 files, with safe relative paths. HTTPS sources are preferred exclusively when present. HTTP response-header discovery, signatures, FTP/P2P mirrors and recursive metadata are outside this implementation. A digest verifies declared file identity; it does not authenticate the publisher. A dishonest source can waste traffic before the final hash rejects its bytes; equal lengths and source validators alone never prove cross-host content equality.
+
+Browser host setup, supported browser paths, deterministic unsigned store packages,
+review sources and permission/privacy declarations are documented in
+[browser integration](browser_extension/README.md). Store approval and signed-copy
+acceptance remain separate from native CI and developer-extension testing.
 
 ## DASH live recording
 

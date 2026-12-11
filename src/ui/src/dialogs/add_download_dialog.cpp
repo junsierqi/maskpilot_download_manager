@@ -293,11 +293,13 @@ AddDownloadDialog::AddDownloadDialog(bool chinese, QWidget* parent, QString init
     auto* mirrorForm = new QFormLayout;
     mirrorForm->setFormAlignment(Qt::AlignTop);
     auto* mirrorNotice = new QLabel(
-        t("Alternative sources for the same file, tried in order after a source failure. "
+        t("Alternative sources for the same file. "
           "Anonymous HTTP(S) GET only; a SHA-256 on the Advanced tab is required. "
-          "Source-specific resume is retained; bytes from different mirrors are never combined.",
-          "同一文件的备用来源，来源失败时按顺序尝试。仅支持匿名 HTTP(S) GET；须在“高级”页填写 SHA-256。"
-          "保留各来源自己的续传数据，不拼接不同镜像的未校验内容。"));
+          "With multiple connections, eligible mirrors share file segments. SHA-256 verifies the complete "
+          "file before publication; unavailable parallel sources fall back to individual downloads.",
+          "同一文件的备用来源。仅支持匿名 HTTP(S) GET；须在“高级”页填写 SHA-256。"
+          "多个连接可从符合条件的镜像并行获取分段，完整文件校验通过后才保存。"
+          "并行来源不可用时，按顺序尝试单独下载。"));
     mirrorNotice->setWordWrap(true);
     mirrorNotice->setAlignment(Qt::AlignTop);
     mirrorNotice->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);

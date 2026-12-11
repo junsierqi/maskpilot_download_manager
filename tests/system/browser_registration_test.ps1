@@ -6,7 +6,7 @@ $fixtureRoot = [IO.Path]::GetFullPath((Join-Path $SourceRoot 'out/TEMP'))
 $fixture = [IO.Path]::GetFullPath((Join-Path $fixtureRoot ('browser-registration-' + [Guid]::NewGuid().ToString('N'))))
 if (-not $fixture.StartsWith($fixtureRoot + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe registration fixture directory.' }
 $tag = 'MaskPilotFixture' + [Guid]::NewGuid().ToString('N')
-$keys = @('Software\Google\Chrome\NativeMessagingHosts\com.maskpilot.downloads','Software\Microsoft\Edge\NativeMessagingHosts\com.maskpilot.downloads','Software\Mozilla\NativeMessagingHosts\com.maskpilot.downloads')
+$keys = @('Software\Google\Chrome\NativeMessagingHosts\com.maskpilot.downloads','Software\Microsoft\Edge\NativeMessagingHosts\com.maskpilot.downloads','Software\Mozilla\NativeMessagingHosts\com.maskpilot.downloads','Software\Chromium\NativeMessagingHosts\com.maskpilot.downloads')
 $registry = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser,[Microsoft.Win32.RegistryView]::Registry64)
 $mutex = [Threading.Mutex]::new($false,'Local\MaskPilot-BrowserRegistration-Test')
 $held = $false
@@ -48,6 +48,7 @@ try {
     Write-Default $keys[0] 'C:\prior-browser-fixture\chrome.json' ([Microsoft.Win32.RegistryValueKind]::String)
     Write-Default $keys[1] '%LOCALAPPDATA%\prior-browser-fixture\edge.json' ([Microsoft.Win32.RegistryValueKind]::ExpandString)
     Write-Default $keys[2] 37 ([Microsoft.Win32.RegistryValueKind]::DWord)
+    Write-Default $keys[3] 'C:\prior-browser-fixture\chromium.json' ([Microsoft.Win32.RegistryValueKind]::String)
     $sentinels=@();foreach($path in $keys){$sentinels+=Capture $path}
     & $register -InstallDirectory $fixture -DataDirectory (Join-Path $fixture 'data')
     $journal=Join-Path $fixture 'browser-registration.json'
@@ -63,6 +64,26 @@ try {
     for($i=0;$i -lt $keys.Count;++$i){$now=Capture $keys[$i];Assert ($now.hadDefault -and $now.kind -eq $sentinels[$i].kind -and $now.value -ceq $sentinels[$i].value) 'Prior default kind/value was not restored.'}
     Assert (-not (Test-Path -LiteralPath $journal)) 'Clean unregister left its journal.'
     Write-Output 'PASS durable prior kind/value restoration and idempotent registration'
+    # Exercise upgrading a real legacy journal while retaining all prior snapshots.
+    & $register -InstallDirectory $fixture
+    $legacy = Get-Content -LiteralPath $journal -Raw | ConvertFrom-Json
+    $legacy.entries = @($legacy.entries | Select-Object -First 3)
+    [IO.File]::WriteAllText($journal,($legacy | ConvertTo-Json -Depth 8))
+    Write-Default $keys[3] 'C:\legacy-prior\chromium.json' ([Microsoft.Win32.RegistryValueKind]::String)
+    $storeId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+    & $register -InstallDirectory $fixture -AdditionalChromiumExtensionId $storeId
+    $expanded = Get-Content -LiteralPath $journal -Raw | ConvertFrom-Json
+    Assert (@($expanded.entries).Count -eq 4) 'Legacy journal did not capture Chromium before registration.'
+    $hostManifest = Get-Content -LiteralPath (Join-Path $fixture 'com.maskpilot.downloads.json') -Raw | ConvertFrom-Json
+    $bridge = Get-Content -LiteralPath (Join-Path $fixture 'native-bridge.json') -Raw | ConvertFrom-Json
+    Assert (@($hostManifest.allowed_origins).Count -eq 2 -and $hostManifest.allowed_origins[1] -eq ('chrome-extension://' + $storeId + '/')) 'Store ID not allowlisted.'
+    Assert (($hostManifest.allowed_origins -join ',') -ceq ($bridge.allowedOrigins -join ',')) 'Host and browser store allowlists differ.'
+    & $register -InstallDirectory $fixture
+    $retained = Get-Content -LiteralPath (Join-Path $fixture 'com.maskpilot.downloads.json') -Raw | ConvertFrom-Json
+    Assert (($retained.allowed_origins -join ',') -ceq ($hostManifest.allowed_origins -join ',')) 'Ordinary reinstall lost explicitly authorized store IDs.'
+    & $register -InstallDirectory $fixture -Unregister
+    Assert ((Capture $keys[3]).value -eq 'C:\legacy-prior\chromium.json') 'Legacy Chromium owner was not restored.'
+    Write-Output 'PASS legacy journal expansion and explicit store-ID authorization'
     foreach($path in $keys){Clear-Default $path}
     & $register -InstallDirectory $fixture
     Write-Default $keys[2] 'C:\external-browser-fixture\firefox.json' ([Microsoft.Win32.RegistryValueKind]::String)

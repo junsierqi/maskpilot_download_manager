@@ -69,6 +69,13 @@ add_test(NAME metalink_product_path COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_CURRENT_SOURCE_DIR}/integration/metalink_test.py --cli $<TARGET_FILE:maskpilot_cli>
   --scanner $<TARGET_FILE:maskpilot_scan_probe>)
 set_tests_properties(metalink_product_path PROPERTIES TIMEOUT 180)
+add_test(NAME parallel_mirrors_product_path COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_CURRENT_SOURCE_DIR}/integration/parallel_mirrors_test.py --cli $<TARGET_FILE:maskpilot_cli>
+  --scanner $<TARGET_FILE:maskpilot_scan_probe>)
+set_tests_properties(parallel_mirrors_product_path PROPERTIES TIMEOUT 240)
+add_test(NAME browser_posix_registration_policy COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_CURRENT_SOURCE_DIR}/system/browser_posix_registration_test.py)
+set_tests_properties(browser_posix_registration_policy PROPERTIES TIMEOUT 30)
 add_test(NAME ed2k_peer_product_path COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_CURRENT_SOURCE_DIR}/integration/ed2k_peer_test.py --probe $<TARGET_FILE:maskpilot_ed2k_probe>)
 set_tests_properties(ed2k_peer_product_path PROPERTIES TIMEOUT 180)

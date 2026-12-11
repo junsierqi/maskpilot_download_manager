@@ -403,6 +403,7 @@ bool retryCode(CURLcode code) {
 }
 struct Sink {
     int extentId = 0;
+    std::size_t source = 0;
     bool attached = false;
     TransferControl* control = nullptr;
     ResponseContentType* contentType = nullptr;
@@ -515,7 +516,10 @@ struct Sink {
     }
 };
 class CurlTransfer final : public ITransferTransport {
+    bool striped_ = false;
+
   public:
+    explicit CurlTransfer(bool striped = false) : striped_(striped) {}
     void run(const Task& task, const std::filesystem::path& work, TransferControl& control,
              const std::function<void(TransferEvent)>& callback) override {
         network::initializeCurl();
@@ -556,6 +560,7 @@ class CurlTransfer final : public ITransferTransport {
             return false;
         };
         Probe remote;
+        std::vector<Probe> sources;
         try {
             auto spec = task.spec;
             spec.originAuthenticationRequired =
@@ -566,7 +571,40 @@ class CurlTransfer final : public ITransferTransport {
                 throw std::invalid_argument(error);
             if (const auto error = validateSpec(spec); !error.empty())
                 throw std::invalid_argument(error);
-            if (post) {
+            if (striped_) {
+                if (task.ownerId != "standalone" || !task.projectId.empty() || !task.originGrantId.empty() ||
+                    task.originAuthenticationRequired || spec.mirrors.urls.empty() || spec.connections < 2)
+                    throw std::invalid_argument("Parallel mirrors require a reviewed standalone file task.");
+                auto urls = spec.mirrors.urls;
+                urls.insert(urls.begin(), spec.url);
+                // Each origin owns its validator. ETags from different hosts are never compared.
+                // The reviewed whole-file SHA-256 is the shared identity and final publication gate.
+                for (const auto& url : urls) {
+                    if (stopped())
+                        return;
+                    auto candidate = spec;
+                    candidate.url = url;
+                    candidate.mirrors.urls.clear();
+                    try {
+                        auto source = probe(candidate, control, false);
+                        if (source.status == 206 && source.ranges && strongEtag(source.etag) &&
+                            source.total >= 1024 * 1024 &&
+                            (spec.mirrors.expectedBytes < 0 || source.total == spec.mirrors.expectedBytes) &&
+                            (sources.empty() || source.total == sources.front().total))
+                            sources.push_back(std::move(source));
+                    } catch (const RemoteResponseError&) {
+                        // Malformed source metadata cannot authorize any bytes from that source.
+                    }
+                }
+                if (stopped())
+                    return;
+                if (sources.size() < 2) {
+                    report(TransferOutcome::Failed,
+                           "Parallel mirrors unavailable; trying individual sources.", false, true);
+                    return;
+                }
+                remote = sources.front();
+            } else if (post) {
                 if (task.ownerId != "standalone" || !task.projectId.empty())
                     throw std::invalid_argument("POST requires a standalone task.");
                 if (std::filesystem::exists(spec.destination))
@@ -632,14 +670,15 @@ class CurlTransfer final : public ITransferTransport {
             report(TransferOutcome::Attention, "Resource exceeds this task's stored-byte limit.");
             return;
         }
+        const auto recoveryEtag = striped_ ? "\"sha256-" + task.spec.expectedSha256 + "\"" : remote.etag;
+        const auto recoveryUrl = striped_ ? task.spec.url : remote.effectiveUrl;
         bool resumable = remote.ranges && strongEtag(remote.etag) && remote.total >= 0;
         if (resumable) {
             try {
                 // Quoting can expand unusual server tags. Preserve downloading
                 // even when this identity cannot fit bounded recovery metadata.
                 const int count = remote.total >= 1024 * 1024 ? task.spec.connections : 1;
-                (void)http::encodeLayout(
-                    http::initialLayout(remote.etag, remote.effectiveUrl, remote.total, count));
+                (void)http::encodeLayout(http::initialLayout(recoveryEtag, recoveryUrl, remote.total, count));
             } catch (const std::invalid_argument&) {
                 resumable = false;
             }
@@ -676,9 +715,9 @@ class CurlTransfer final : public ITransferTransport {
             http::Layout layout;
             bool reuse = false;
             if (resumable) {
-                if (const auto saved = http::readLayout(metadata);
-                    saved && saved->etag == remote.etag && saved->effectiveUrl == remote.effectiveUrl &&
-                    saved->total == remote.total) {
+                if (const auto saved = http::readLayout(metadata); saved && saved->etag == recoveryEtag &&
+                                                                   saved->effectiveUrl == recoveryUrl &&
+                                                                   saved->total == remote.total) {
                     layout = *saved;
                     reuse = true;
                     if (layout.legacy) {
@@ -721,7 +760,7 @@ class CurlTransfer final : public ITransferTransport {
                 if (resumable) {
                     checkResetStop();
                     const int count = remote.total >= 1024 * 1024 ? task.spec.connections : 1;
-                    layout = http::initialLayout(remote.etag, remote.effectiveUrl, remote.total, count);
+                    layout = http::initialLayout(recoveryEtag, recoveryUrl, remote.total, count);
                     http::saveLayout(metadata, layout);
                 }
             }
@@ -803,6 +842,8 @@ class CurlTransfer final : public ITransferTransport {
                 ~MultiGuard() { close(false); }
             } guard{multi, active, offsets};
             bool streamFinished = false, splittingEnabled = true;
+            std::vector<bool> unavailable(sources.size(), false);
+            std::size_t nextSource = 0;
             auto handleLimit = [&] {
                 const int configured = resumable ? std::clamp(task.spec.connections, 1, 8) : 1;
                 const auto assigned = control.speedLimit.load();
@@ -811,6 +852,17 @@ class CurlTransfer final : public ITransferTransport {
             };
             auto start = [&](const http::Extent& extent) {
                 auto sink = std::make_unique<Sink>();
+                const Probe* selected = &remote;
+                if (striped_) {
+                    for (std::size_t tried = 0; tried < sources.size(); ++tried) {
+                        const auto index = nextSource++ % sources.size();
+                        if (!unavailable[index]) {
+                            selected = &sources[index];
+                            sink->source = index;
+                            break;
+                        }
+                    }
+                }
                 sink->extentId = extent.id;
                 sink->control = &control;
                 sink->contentType = &contentType;
@@ -823,15 +875,15 @@ class CurlTransfer final : public ITransferTransport {
                 sink->maxStoredBytes = task.spec.maxStoredBytes;
                 sink->ranged = resumable;
                 sink->post = post;
-                sink->expectedEtag = remote.etag;
+                sink->expectedEtag = selected->etag;
                 sink->file = openFile(sink->part, L"ab");
                 if (!sink->file)
                     throw std::runtime_error("Cannot open temporary file.");
-                configure(sink->easy, remote.effectiveSpec, sink->headers, control);
+                configure(sink->easy, selected->effectiveSpec, sink->headers, control);
                 if (resumable) {
                     const auto range = std::to_string(sink->begin) + "-" + std::to_string(extent.end - 1);
                     curl_easy_setopt(sink->easy.handle, CURLOPT_RANGE, range.c_str());
-                    sink->easy.header("If-Range: " + remote.etag);
+                    sink->easy.header("If-Range: " + selected->etag);
                 }
                 curl_easy_setopt(sink->easy.handle, CURLOPT_HTTPHEADER, sink->easy.list);
                 curl_easy_setopt(sink->easy.handle, CURLOPT_WRITEFUNCTION, Sink::write);
@@ -938,7 +990,20 @@ class CurlTransfer final : public ITransferTransport {
                             retryable = true;
                         }
                     }
+                    // Retain the durable prefix and retire a failing origin for this attempt.
+                    // A local write/checkpoint/policy failure never authorizes source failover.
+                    const bool retryMirror = striped_ && !failure.empty() && alternativeSourceAllowed &&
+                                             !sink->storedLimitExceeded && !control.pause && !control.cancel;
+                    const auto failedSource = sink->source;
                     detach(id);
+                    if (retryMirror) {
+                        unavailable[failedSource] = true;
+                        if (std::any_of(unavailable.begin(), unavailable.end(),
+                                        [](bool value) { return !value; })) {
+                            failure.clear();
+                            integrityFailure = retryable = alternativeSourceAllowed = false;
+                        }
+                    }
                     if (!resumable)
                         streamFinished = true;
                 }
@@ -1038,8 +1103,9 @@ class CurlTransfer final : public ITransferTransport {
                     callback(std::move(result));
                 });
             } catch (const std::exception&) {
-                report(TransferOutcome::Attention, "POST redirect was refused. Submission may have reached the "
-                                                 "server; review before retrying.");
+                report(TransferOutcome::Attention,
+                       "POST redirect was refused. Submission may have reached the "
+                       "server; review before retrying.");
             }
             return;
         }
@@ -1068,7 +1134,8 @@ class CurlTransfer final : public ITransferTransport {
         stage += L".maskpilot-" + std::filesystem::path(task.id).wstring() + L".tmp";
         FILE* output = openFile(stage, L"wb");
         if (!output) {
-            report(TransferOutcome::Attention, "Cannot create destination file. Check disk space and access.");
+            report(TransferOutcome::Attention,
+                   "Cannot create destination file. Check disk space and access.");
             return;
         }
         try {
@@ -1115,6 +1182,10 @@ class CurlTransfer final : public ITransferTransport {
                 std::transform(expected.begin(), expected.end(), expected.begin(),
                                [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
                 if (sha256File(stage, &control) != expected) {
+                    // Reject all mixed cached prefixes after a failed shared identity check.
+                    // The separate per-source fallback caches are unaffected.
+                    if (striped_)
+                        std::filesystem::remove(metadata);
                     report(TransferOutcome::Attention,
                            "SHA-256 verification failed. The file was not published.", false, true);
                     return;
@@ -1137,7 +1208,8 @@ class CurlTransfer final : public ITransferTransport {
                     report(TransferOutcome::Complete);
                     return;
                 }
-                report(TransferOutcome::Attention, "Destination already exists. Existing file was preserved.");
+                report(TransferOutcome::Attention,
+                       "Destination already exists. Existing file was preserved.");
                 return;
             }
             if (stopped())
@@ -1162,6 +1234,9 @@ class CurlTransfer final : public ITransferTransport {
 };
 } // namespace
 std::unique_ptr<ITransferTransport> makeCurlTransfer() { return std::make_unique<CurlTransfer>(); }
+std::unique_ptr<ITransferTransport> makeStripedMirrorTransfer() {
+    return std::make_unique<CurlTransfer>(true);
+}
 std::string sha256File(const std::filesystem::path& path, const TransferControl* control,
                        const std::function<bool()>& shouldStop) {
 #ifdef _WIN32

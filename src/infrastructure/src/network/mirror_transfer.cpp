@@ -26,6 +26,50 @@ class MirrorTransfer final : public ITransferTransport {
             fail("Mirror destination already exists. Existing files were preserved.");
             return;
         }
+        // Preserve the adapter's no-network stop gate before probing any mirror.
+        if (control.pause || control.cancel ||
+            (control.payloadBudget &&
+             (control.payloadBudget->failed() || control.payloadBudget->exhausted()))) {
+            TransferEvent stopped;
+            stopped.outcome = control.cancel ? TransferOutcome::Cancelled : TransferOutcome::Paused;
+            callback(std::move(stopped));
+            return;
+        }
+        if (task.spec.connections >= 2 && !task.spec.mirrors.urls.empty()) {
+            const auto identity =
+                QCryptographicHash::hash(QByteArray::fromStdString(task.spec.url + "\n" +
+                                                                   task.spec.expectedSha256 + "\n" +
+                                                                   encodeMirrors(task.spec.mirrors)),
+                                         QCryptographicHash::Sha256)
+                    .toHex()
+                    .toStdString();
+            TransferEvent terminal;
+            bool finished = false;
+            try {
+                makeStripedMirrorTransfer()->run(task, work / "mirrors" / ("striped-" + identity), control,
+                                                 [&](TransferEvent event) {
+                                                     if (event.outcome == TransferOutcome::Progress)
+                                                         callback(std::move(event));
+                                                     else {
+                                                         terminal = std::move(event);
+                                                         finished = true;
+                                                     }
+                                                 });
+            } catch (const std::exception& error) {
+                fail(error.what());
+                return;
+            }
+            if (!finished) {
+                fail("Parallel mirror transfer did not report a terminal result.");
+                return;
+            }
+            if (!terminal.alternativeSourceAllowed || control.pause || control.cancel ||
+                (control.payloadBudget &&
+                 (control.payloadBudget->failed() || control.payloadBudget->exhausted()))) {
+                callback(std::move(terminal));
+                return;
+            }
+        }
         auto urls = task.spec.mirrors.urls;
         urls.insert(urls.begin(), task.spec.url);
         for (std::size_t index = 0; index < urls.size(); ++index) {

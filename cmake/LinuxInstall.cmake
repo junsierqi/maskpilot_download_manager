@@ -33,6 +33,8 @@ install(FILES docs/testing/linux-acceptance.md DESTINATION . RENAME README.md CO
 install(DIRECTORY docs/ DESTINATION docs COMPONENT LinuxRuntime FILES_MATCHING PATTERN "*.md")
 install(DIRECTORY browser_extension/dist/ DESTINATION browser_extension/chromium COMPONENT LinuxRuntime)
 install(DIRECTORY browser_extension/dist-firefox/ DESTINATION browser_extension/firefox COMPONENT LinuxRuntime)
+install(FILES scripts/register_browser.py DESTINATION scripts COMPONENT LinuxRuntime)
+install(FILES browser_extension/README.md DESTINATION browser_extension COMPONENT LinuxRuntime)
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/linux-build-info.json" CONTENT
   "{\n  \"version\": \"${PROJECT_VERSION}\",\n  \"system\": \"Linux\",\n  \"architecture\": \"${CMAKE_SYSTEM_PROCESSOR}\",\n  \"compiler\": \"${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\",\n  \"qt\": \"${Qt6Core_VERSION}\",\n  \"curl\": \"${CURL_VERSION}\",\n  \"sqlite\": \"${SQLite3_VERSION}\",\n  \"libxml2\": \"${LIBXML2_VERSION_STRING}\",\n  \"libsecret\": \"${LIBSECRET_VERSION}\",\n  \"minimumKernel\": \"6.9\",\n  \"runtimePolicy\": \"System Qt/transport libraries; bundled compatible BT library only\"\n}\n")
 install(FILES "${CMAKE_BINARY_DIR}/linux-build-info.json" DESTINATION . COMPONENT LinuxRuntime)

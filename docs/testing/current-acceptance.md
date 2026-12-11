@@ -2,6 +2,10 @@
 
 This record qualifies a local validation candidate, not a formal release. Historical 0.2.0/0.3.0 packages keep their original evidence; they do not qualify newer code.
 
+The 2026-12-10 parallel-mirror/browser-delivery increment has its own
+[implementation boundaries and local evidence](parallel-mirrors.md). Matching-commit
+hosted acceptance is tracked separately from the historical cohorts below.
+
 Status on 2026-12-02 (UTC): standalone workflow repairs at `02ba1cc`/`ddafb96` have focused Windows evidence (35 and 43 CTest cases respectively, plus native UI checks). The historical four-job native cohort below is `ab6b1f5`; it does not qualify subsequent native changes. The failed fresh long run remains unaccepted. Fingerprint-browser integration, online updates and formal release are deferred.
 
 The pre-MIME-repair standalone local cohort passed 397/398 in 1293.45 seconds, with unchanged hashes for 310 source inputs and four binaries. Its existing desktop recovery/restart case exited before readiness on the second startup. The unchanged original case then passed five consecutive runs; three isolated diagnostic runs also passed. The original exit cause remains unproven and the failed record is retained. Final MIME/queue-display changes have separate focused/native checks and require their matching-source full regression/hosted results; later passes do not explain this earlier failure.

@@ -1,0 +1,26 @@
+name: Browser extension
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: npm ci
+        working-directory: browser_extension
+      - run: npm test
+        working-directory: browser_extension
+      - run: python browser_extension/scripts/package.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: browser-extension-unsigned
+          path: out/browser-extension/*
+          if-no-files-found: error

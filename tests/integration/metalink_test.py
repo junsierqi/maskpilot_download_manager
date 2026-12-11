@@ -101,6 +101,9 @@ def manifest(origin):
 def call(cli, *arguments, ok=True):
     environment = os.environ.copy()
     environment['MASKPILOT_METALINK_TEST_COOKIE'] = 'manifest-private=yes'
+    # This suite retains the ordered single-source failover contract. Parallel origins
+    # have a separate real-client fixture, including overlap and shared recovery.
+    arguments = (*arguments, '--connections', '1') if '--connections' not in arguments else arguments
     result = subprocess.run([str(cli), *map(str, arguments)], capture_output=True, text=True, timeout=90,
                             env=environment)
     assert (result.returncode == 0) == ok, (result.returncode, result.stdout, result.stderr)

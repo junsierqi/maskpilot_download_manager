@@ -444,7 +444,7 @@ def _forbidden(name):
     base = parts[-1]
     return (any(p in {'.git', '.idea', '.idea-to-code', 'cmakefiles', 'downloads', 'test-downloads'} for p in parts)
             or base in {'cmakecache.txt', 'compile_commands.json', 'maskpilot-install.json',
-                        'browser-registration.json', 'native-bridge.json', 'ipc.token', 'admin.token'}
+                        'browser-registration.json', 'browser-registration-posix.json', 'native-bridge.json', 'ipc.token', 'admin.token'}
             or base.endswith(('.pdb', '.log', '.dmp', '.db', '.sqlite', '.sqlite3', '.db-wal', '.db-shm', '.cache'))
             or ('stress' in base or 'qualification' in base or 'baseline' in base) and base.endswith('.json'))
 
