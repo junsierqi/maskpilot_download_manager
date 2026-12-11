@@ -40,6 +40,13 @@ try {
     New-Item -ItemType Directory -Path $fixture -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $fixture 'maskpilot_native_host.exe'),'owned non-executable fixture')
     [IO.File]::WriteAllText((Join-Path $fixture 'maskpilot.exe'),'owned non-executable fixture')
+    # ValidatePattern defaults to IgnoreCase in PowerShell. Reject uppercase IDs
+    # before creating a journal which strict readers would later refuse to restore.
+    $rejected=$false
+    try { & $register -InstallDirectory $fixture -AdditionalChromiumExtensionId ('A' * 32) } catch { $rejected=$true }
+    Assert $rejected 'Uppercase store ID was accepted.'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $fixture 'browser-registration.json'))) 'Invalid store ID created a journal.'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $fixture 'native-bridge.json'))) 'Invalid store ID changed native configuration.'
     foreach ($path in $keys) {
         $key=$registry.CreateSubKey($path,$true)
         try { $key.SetValue($tag,'unrelated value',[Microsoft.Win32.RegistryValueKind]::String) } finally { $key.Dispose() }

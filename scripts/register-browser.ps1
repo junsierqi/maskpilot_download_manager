@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$InstallDirectory,
     [string]$DataDirectory = '',
-    [ValidatePattern('^[a-p]{32}$')][string[]]$AdditionalChromiumExtensionId = @(),
+    [ValidatePattern('(?-i)^[a-p]{32}$')][string[]]$AdditionalChromiumExtensionId = @(),
     [switch]$Unregister
 )
 $ErrorActionPreference = 'Stop'
