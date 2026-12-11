@@ -281,6 +281,12 @@ def exercise(build, extension, firefox, evidence_directory=None):
                     principal_handle = driver.command('WebDriver:GetWindowHandle')
                     until(lambda: driver.evaluate('return !!browser?.runtime?.sendNativeMessage;'), 'extension principal')
 
+                    installed_manifest = driver.evaluate('return browser.runtime.getManifest();')
+                    declared_data = installed_manifest['browser_specific_settings']['gecko']['data_collection_permissions']
+                    assert set(declared_data['required']) == {'browsingActivity', 'websiteContent', 'websiteActivity'}, declared_data
+                    evidence['assertions'].append('Installed addon accurately declares local native handoff data')
+                    print('PASS installed Firefox manifest declares native handoff data categories')
+
                     def native(command, **fields):
                         request = {'version': 1, 'requestId': uuid.uuid4().hex, 'command': command, **fields}
                         answer = driver.evaluate('return await browser.runtime.sendNativeMessage(arguments[0],arguments[1]);',

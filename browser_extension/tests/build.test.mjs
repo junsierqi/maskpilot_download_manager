@@ -31,3 +31,11 @@ test('both distributable manifests reference valid deterministic PNG assets', ()
     assert(!manifest.content_security_policy.extension_pages.includes('unsafe-eval'));
   }
 });
+
+test('Firefox discloses native handoff data instead of claiming no transmission', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../dist-firefox/manifest.json', import.meta.url), 'utf8'));
+  const gecko = manifest.browser_specific_settings.gecko;
+  assert.deepEqual([...gecko.data_collection_permissions.required].sort(),
+    ['browsingActivity', 'websiteActivity', 'websiteContent']);
+  assert(Number.parseInt(gecko.strict_min_version, 10) >= 140);
+});

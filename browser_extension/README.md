@@ -74,6 +74,15 @@ storage. Remove extension data through browser settings. This text can be
 published as the privacy policy after the maintainer supplies a public support
 and policy URL; packaging does not invent those URLs.
 
+Firefox's built-in installation consent declares `browsingActivity`,
+`websiteContent` and `websiteActivity` for the URLs, selected resources, optional
+Cookies and download operations sent to the native application. Local native
+messaging is data transmission under Mozilla's policy; absence of telemetry does
+not justify declaring `none`. Firefox 150+ provides that browser consent before
+installation, while automatic capture and Cookie forwarding still require their
+separate local opt-ins. See Mozilla's [native messaging consent policy](https://extensionworkshop.com/documentation/publish/add-on-policies/#data-collection-and-transmission-disclosure-and-control)
+and [data taxonomy](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/#taxonomy).
+
 Submit the Chromium ZIP to Chrome Web Store/Edge Add-ons and Firefox ZIP plus
 review-sources ZIP to Mozilla Add-ons. For Mozilla reviewers, reproduce generated
 JavaScript with `npm ci && npm run build` from the source archive. Provide the
